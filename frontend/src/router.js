@@ -1,0 +1,87 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { auth, loadCurrentUser } from './auth'
+import AdminLayout from './layout/AdminLayout.vue'
+
+const routes = [
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('./views/LoginView.vue'),
+    meta: { public: true },
+  },
+  {
+    path: '/',
+    component: AdminLayout,
+    redirect: '/dashboard',
+    children: [
+      {
+        path: 'dashboard',
+        name: 'dashboard',
+        component: () => import('./views/DashboardView.vue'),
+        meta: { title: '工作台', permission: 'dashboard:view' },
+      },
+      {
+        path: 'employees',
+        name: 'employees',
+        component: () => import('./views/EmployeeView.vue'),
+        meta: { title: '员工档案', permission: 'employee:view' },
+      },
+      {
+        path: 'organizations',
+        name: 'organizations',
+        component: () => import('./views/OrganizationView.vue'),
+        meta: { title: '组织架构', permission: 'organization:view' },
+      },
+      {
+        path: 'positions',
+        name: 'positions',
+        component: () => import('./views/PositionView.vue'),
+        meta: { title: '岗位管理', permission: 'position:view' },
+      },
+      {
+        path: 'roles',
+        name: 'roles',
+        component: () => import('./views/RoleView.vue'),
+        meta: { title: '角色管理', permission: 'role:view' },
+      },
+      {
+        path: 'permissions',
+        name: 'permissions',
+        component: () => import('./views/PermissionView.vue'),
+        meta: { title: '权限资源', permission: 'permission:view' },
+      },
+      {
+        path: 'grants',
+        name: 'grants',
+        component: () => import('./views/GrantView.vue'),
+        meta: { title: '人员授权', permission: 'grant:view' },
+      },
+    ],
+  },
+  { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+})
+
+router.beforeEach(async (to) => {
+  if (to.meta.public) {
+    if (to.name === 'login' && auth.token) return '/dashboard'
+    return true
+  }
+  if (!auth.token) return { name: 'login', query: { redirect: to.fullPath } }
+
+  try {
+    const user = await loadCurrentUser()
+    if (to.meta.permission && !user?.permissions?.includes(to.meta.permission)) {
+      return '/dashboard'
+    }
+    return true
+  } catch {
+    return { name: 'login' }
+  }
+})
+
+export default router

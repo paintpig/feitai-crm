@@ -1,7 +1,24 @@
 spring:
   application:
     name: feitai-crm-backend
+  config:
+    import: optional:file:./.env[.properties]
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/feitai_erp?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: feitai_app
+    password: ${FEITAI_DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
+    locations: classpath:db/migration
 
 server:
   port: 8080
+
+app:
+  jwt:
+    secret: ${FEITAI_JWT_SECRET:feitai-erp-local-dev-secret-change-before-production}
+    expiration-hours: 12
 
