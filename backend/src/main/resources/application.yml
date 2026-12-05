@@ -1,0 +1,7 @@
+spring:
+  application:
+    name: feitai-crm-backend
+
+server:
+  port: 8080
+
