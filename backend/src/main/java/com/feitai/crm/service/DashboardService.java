@@ -24,6 +24,25 @@ public class DashboardService {
         body.put("roles", count("SELECT COUNT(*) FROM sys_role WHERE deleted = 0 AND status = 1"));
         body.put("permissions", count("SELECT COUNT(*) FROM sys_permission WHERE deleted = 0 AND status = 1"));
         body.put("activeAccounts", count("SELECT COUNT(*) FROM sys_user WHERE deleted = 0 AND status = 1"));
+        body.put(
+                "inventoryValue",
+                jdbc.queryForObject(
+                        "SELECT COALESCE(SUM(quantity * unit_cost), 0) FROM inv_stock",
+                        java.math.BigDecimal.class));
+        body.put(
+                "lowStockLines",
+                count(
+                        "SELECT COUNT(*) FROM inv_stock s JOIN erp_material m ON m.id = s.material_id " +
+                                "WHERE s.quantity > 0 AND s.quantity <= m.safety_stock"));
+        body.put(
+                "pendingPurchaseOrders",
+                count("SELECT COUNT(*) FROM pur_order WHERE status IN ('DRAFT','APPROVED')"));
+        body.put(
+                "activeWorkOrders",
+                count("SELECT COUNT(*) FROM mo_work_order WHERE status IN ('RELEASED','IN_PROGRESS')"));
+        body.put(
+                "pendingSalesOrders",
+                count("SELECT COUNT(*) FROM sal_order WHERE status IN ('DRAFT','APPROVED')"));
         List<Map<String, Object>> organizationTree = organizationTree();
         body.put("organizationDistribution", organizationTree);
         body.put("organizationDistributionTree", organizationTree);

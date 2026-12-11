@@ -1,5 +1,6 @@
 package com.feitai.crm.config;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import org.springframework.boot.ApplicationArguments;
@@ -26,6 +27,11 @@ public class DataInitializer implements ApplicationRunner {
         ensureOrganization("FEITAI", "南通飞泰科技", "COMPANY", 0L);
         long companyId = idOf("SELECT id FROM sys_org_unit WHERE org_code = 'FEITAI' AND deleted = 0");
         ensureOrganization("ADMIN", "综合管理部", "DEPARTMENT", companyId);
+        ensureOrganization("PROD", "生产部", "DEPARTMENT", companyId);
+        ensureOrganization("PUR", "采购部", "DEPARTMENT", companyId);
+        ensureOrganization("SALES", "销售部", "DEPARTMENT", companyId);
+        ensureOrganization("QA", "质量部", "DEPARTMENT", companyId);
+        ensureOrganization("WH", "仓储部", "DEPARTMENT", companyId);
 
         ensurePosition("ADMIN", "系统管理员", "P1");
         ensurePosition("HR", "人事专员", "P2");
@@ -33,18 +39,35 @@ public class DataInitializer implements ApplicationRunner {
         ensurePosition("STAFF", "普通员工", "P4");
 
         ensurePermission("dashboard:view", "工作台", "MENU", "/dashboard", 10);
-        ensurePermission("employee:view", "员工档案", "MENU", "/employees", 20);
-        ensurePermission("employee:edit", "维护员工", "ACTION", null, 21);
-        ensurePermission("organization:view", "组织架构", "MENU", "/organizations", 30);
-        ensurePermission("organization:edit", "维护组织", "ACTION", null, 31);
-        ensurePermission("position:view", "岗位管理", "MENU", "/positions", 40);
-        ensurePermission("position:edit", "维护岗位", "ACTION", null, 41);
-        ensurePermission("role:view", "角色管理", "MENU", "/roles", 50);
-        ensurePermission("role:edit", "维护角色", "ACTION", null, 51);
-        ensurePermission("permission:view", "权限资源", "MENU", "/permissions", 60);
-        ensurePermission("permission:edit", "维护权限", "ACTION", null, 61);
-        ensurePermission("grant:view", "人员授权", "MENU", "/grants", 70);
-        ensurePermission("grant:edit", "分配权限", "ACTION", null, 71);
+        ensurePermission("personnel:catalog", "人员权限", "CATALOG", null, 20);
+        long personnelCatalogId = permissionId("personnel:catalog");
+        ensureChildPermission(personnelCatalogId, "employee:view", "员工档案", "MENU", "/employees", 210);
+        ensureChildPermission(permissionId("employee:view"), "employee:edit", "维护员工", "ACTION", null, 211);
+        ensureChildPermission(personnelCatalogId, "organization:view", "组织架构", "MENU", "/organizations", 220);
+        ensureChildPermission(permissionId("organization:view"), "organization:edit", "维护组织", "ACTION", null, 221);
+        ensureChildPermission(personnelCatalogId, "position:view", "岗位管理", "MENU", "/positions", 230);
+        ensureChildPermission(permissionId("position:view"), "position:edit", "维护岗位", "ACTION", null, 231);
+        ensureChildPermission(personnelCatalogId, "role:view", "角色管理", "MENU", "/roles", 240);
+        ensureChildPermission(permissionId("role:view"), "role:edit", "维护角色", "ACTION", null, 241);
+        ensureChildPermission(personnelCatalogId, "permission:view", "权限资源", "MENU", "/permissions", 250);
+        ensureChildPermission(permissionId("permission:view"), "permission:edit", "维护权限", "ACTION", null, 251);
+        ensureChildPermission(personnelCatalogId, "grant:view", "人员授权", "MENU", "/grants", 260);
+        ensureChildPermission(permissionId("grant:view"), "grant:edit", "分配权限", "ACTION", null, 261);
+
+        ensurePermission("master:view", "基础资料", "MENU", "/master-data", 100);
+        ensureChildPermission(permissionId("master:view"), "master:edit", "维护基础资料", "ACTION", null, 101);
+        ensurePermission("inventory:view", "库存中心", "MENU", "/inventory", 110);
+        ensurePermission("purchase:view", "采购管理", "MENU", "/purchase", 120);
+        ensureChildPermission(permissionId("purchase:view"), "purchase:edit", "维护采购业务", "ACTION", null, 121);
+        ensurePermission("production:view", "生产管理", "MENU", "/production", 130);
+        ensureChildPermission(permissionId("production:view"), "production:edit", "维护生产业务", "ACTION", null, 131);
+        ensurePermission("sales:view", "销售管理", "MENU", "/sales", 140);
+        ensureChildPermission(permissionId("sales:view"), "sales:edit", "维护销售业务", "ACTION", null, 141);
+
+        jdbc.update(
+                "UPDATE sys_role_permission SET deleted = 1 WHERE permission_id IN " +
+                        "(SELECT id FROM sys_permission WHERE permission_code = 'erp:catalog')");
+        jdbc.update("UPDATE sys_permission SET deleted = 1 WHERE permission_code = 'erp:catalog'");
 
         ensureRole("SUPER_ADMIN", "超级管理员", "系统内置最高权限角色");
         ensureRole("HR_ADMIN", "人事管理员", "维护员工、组织和岗位");
@@ -53,8 +76,9 @@ public class DataInitializer implements ApplicationRunner {
 
         long adminRoleId = idOf("SELECT id FROM sys_role WHERE role_code = 'SUPER_ADMIN' AND deleted = 0");
         jdbc.update(
-                "INSERT IGNORE INTO sys_role_permission (role_id, permission_id) " +
-                        "SELECT ?, id FROM sys_permission WHERE deleted = 0 AND status = 1",
+                "INSERT INTO sys_role_permission (role_id, permission_id) " +
+                        "SELECT ?, id FROM sys_permission WHERE deleted = 0 AND status = 1 " +
+                        "ON DUPLICATE KEY UPDATE deleted = 0",
                 adminRoleId);
 
         long adminPositionId = idOf("SELECT id FROM sys_position WHERE position_code = 'ADMIN' AND deleted = 0");
@@ -76,6 +100,8 @@ public class DataInitializer implements ApplicationRunner {
                     adminRoleId,
                     companyId);
         }
+
+        ensureSampleErpData(adminUserId);
     }
 
     private void ensureOrganization(String code, String name, String type, Long parentId) {
@@ -132,9 +158,38 @@ public class DataInitializer implements ApplicationRunner {
                 "INSERT INTO sys_permission " +
                         "(parent_id, permission_code, permission_name, permission_type, route_path, sort_no, visible, status) " +
                         "VALUES (0, ?, ?, ?, ?, ?, 1, 1) " +
-                        "ON DUPLICATE KEY UPDATE permission_name = VALUES(permission_name), " +
+                        "ON DUPLICATE KEY UPDATE parent_id = 0, permission_name = VALUES(permission_name), " +
                         "permission_type = VALUES(permission_type), route_path = VALUES(route_path), " +
-                        "sort_no = VALUES(sort_no)",
+                        "sort_no = VALUES(sort_no), visible = 1, status = 1, deleted = 0",
+                code,
+                name,
+                type,
+                routePath,
+                sort);
+    }
+
+    private long permissionId(String code) {
+        return jdbc.queryForObject(
+                "SELECT id FROM sys_permission WHERE permission_code = ? AND deleted = 0",
+                Long.class,
+                code);
+    }
+
+    private void ensureChildPermission(
+            long parentId,
+            String code,
+            String name,
+            String type,
+            String routePath,
+            int sort) {
+        jdbc.update(
+                "INSERT INTO sys_permission " +
+                        "(parent_id, permission_code, permission_name, permission_type, route_path, " +
+                        "sort_no, visible, status) VALUES (?, ?, ?, ?, ?, ?, 1, 1) " +
+                        "ON DUPLICATE KEY UPDATE parent_id = VALUES(parent_id), " +
+                        "permission_name = VALUES(permission_name), permission_type = VALUES(permission_type), " +
+                        "route_path = VALUES(route_path), sort_no = VALUES(sort_no), deleted = 0, status = 1",
+                parentId,
                 code,
                 name,
                 type,
@@ -203,8 +258,231 @@ public class DataInitializer implements ApplicationRunner {
         return idOf("SELECT id FROM sys_user WHERE username = 'admin' AND deleted = 0");
     }
 
+    private void ensureSampleErpData(long adminUserId) {
+        ensureCategory("RAW_MATERIAL", "原材料", 1);
+        ensureCategory("AUXILIARY", "辅料", 1);
+        ensureCategory("FINISHED_GOODS", "成品", 1);
+        long rawCategoryId = idOf(
+                "SELECT id FROM erp_material_category WHERE category_code = 'RAW_MATERIAL'");
+        long auxiliaryCategoryId = idOf(
+                "SELECT id FROM erp_material_category WHERE category_code = 'AUXILIARY'");
+        long finishedCategoryId = idOf(
+                "SELECT id FROM erp_material_category WHERE category_code = 'FINISHED_GOODS'");
+
+        ensureMaterial("FT-RM-001", "阳极箔", "高压化成箔 450V", rawCategoryId, "RAW", "M",
+                new BigDecimal("0.55"), BigDecimal.ZERO, new BigDecimal("10000"));
+        ensureMaterial("FT-RM-002", "阴极箔", "低压腐蚀箔", rawCategoryId, "RAW", "M",
+                new BigDecimal("0.32"), BigDecimal.ZERO, new BigDecimal("8000"));
+        ensureMaterial("FT-AUX-001", "电解液", "高温长寿命电解液", auxiliaryCategoryId, "AUXILIARY", "L",
+                new BigDecimal("28.00"), BigDecimal.ZERO, new BigDecimal("200"));
+        ensureMaterial("FT-AUX-002", "铝壳", "450V-220uF 专用铝壳", auxiliaryCategoryId, "AUXILIARY", "PCS",
+                new BigDecimal("0.18"), BigDecimal.ZERO, new BigDecimal("3000"));
+        ensureMaterial("FT-AUX-003", "胶塞", "耐高温密封胶塞", auxiliaryCategoryId, "AUXILIARY", "PCS",
+                new BigDecimal("0.06"), BigDecimal.ZERO, new BigDecimal("3000"));
+        ensureMaterial("FT-FG-001", "铝电解电容器", "450V 220uF 105℃ 长寿命", finishedCategoryId,
+                "FINISHED", "PCS", new BigDecimal("3.20"), new BigDecimal("8.60"), new BigDecimal("500"));
+
+        ensureSupplier("SUP-FT-001", "南通华材电子材料有限公司", "张经理", "13800000001");
+        ensureCustomer("CUS-FT-001", "上海联电设备有限公司", "李经理", "13900000001");
+        ensureWarehouse("WH-FT-001", "飞泰主仓", "王仓管");
+
+        long productId = idOf("SELECT id FROM erp_material WHERE material_code = 'FT-FG-001' AND deleted = 0");
+        ensureBom(productId);
+        long warehouseId = idOf(
+                "SELECT id FROM erp_warehouse WHERE warehouse_code = 'WH-FT-001' AND deleted = 0");
+        ensureOpeningStock(adminUserId, warehouseId);
+    }
+
+    private void ensureCategory(String code, String name, int level) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM erp_material_category WHERE category_code = ?",
+                Integer.class,
+                code);
+        if (count == null || count == 0) {
+            jdbc.update(
+                    "INSERT INTO erp_material_category " +
+                            "(parent_id, category_code, category_name, level_no, status) VALUES (0, ?, ?, ?, 1)",
+                    code,
+                    name,
+                    level);
+        }
+    }
+
+    private void ensureMaterial(
+            String code,
+            String name,
+            String specification,
+            long categoryId,
+            String type,
+            String unit,
+            BigDecimal cost,
+            BigDecimal salePrice,
+            BigDecimal safetyStock) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM erp_material WHERE material_code = ? AND deleted = 0",
+                Integer.class,
+                code);
+        if (count == null || count == 0) {
+            jdbc.update(
+                    "INSERT INTO erp_material " +
+                            "(material_code, material_name, specification, category_id, material_type, unit_code, " +
+                            "standard_cost, sale_price, safety_stock, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                    code,
+                    name,
+                    specification,
+                    categoryId,
+                    type,
+                    unit,
+                    cost,
+                    salePrice,
+                    safetyStock);
+        }
+    }
+
+    private void ensureSupplier(String code, String name, String contact, String mobile) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM erp_supplier WHERE supplier_code = ? AND deleted = 0",
+                Integer.class,
+                code);
+        if (count == null || count == 0) {
+            jdbc.update(
+                    "INSERT INTO erp_supplier " +
+                            "(supplier_code, supplier_name, contact_name, mobile, status) VALUES (?, ?, ?, ?, 1)",
+                    code,
+                    name,
+                    contact,
+                    mobile);
+        }
+    }
+
+    private void ensureCustomer(String code, String name, String contact, String mobile) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM erp_customer WHERE customer_code = ? AND deleted = 0",
+                Integer.class,
+                code);
+        if (count == null || count == 0) {
+            jdbc.update(
+                    "INSERT INTO erp_customer " +
+                            "(customer_code, customer_name, contact_name, mobile, credit_limit, status) " +
+                            "VALUES (?, ?, ?, ?, 500000, 1)",
+                    code,
+                    name,
+                    contact,
+                    mobile);
+        }
+    }
+
+    private void ensureWarehouse(String code, String name, String manager) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM erp_warehouse WHERE warehouse_code = ? AND deleted = 0",
+                Integer.class,
+                code);
+        if (count == null || count == 0) {
+            jdbc.update(
+                    "INSERT INTO erp_warehouse " +
+                            "(warehouse_code, warehouse_name, manager_name, status) VALUES (?, ?, ?, 1)",
+                    code,
+                    name,
+                    manager);
+        }
+    }
+
+    private void ensureBom(long productId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM erp_bom WHERE bom_code = 'BOM-FT-FG-001-V1' AND deleted = 0",
+                Integer.class);
+        if (count != null && count > 0) {
+            return;
+        }
+        jdbc.update(
+                "INSERT INTO erp_bom " +
+                        "(bom_code, product_id, version_no, status, effective_date, remark) " +
+                        "VALUES ('BOM-FT-FG-001-V1', ?, 'V1.0', 'ACTIVE', CURRENT_DATE, " +
+                        "'南通飞泰 450V/220uF 标准BOM')",
+                productId);
+        long bomId = idOf("SELECT id FROM erp_bom WHERE bom_code = 'BOM-FT-FG-001-V1' AND deleted = 0");
+        Object[][] items = {
+                {"FT-RM-001", new BigDecimal("0.8"), new BigDecimal("2.0")},
+                {"FT-RM-002", new BigDecimal("0.6"), new BigDecimal("2.0")},
+                {"FT-AUX-001", new BigDecimal("0.002"), new BigDecimal("1.5")},
+                {"FT-AUX-002", BigDecimal.ONE, new BigDecimal("1.0")},
+                {"FT-AUX-003", BigDecimal.ONE, new BigDecimal("1.0")},
+        };
+        int sort = 1;
+        for (Object[] item : items) {
+            long materialId = idOf(
+                    "SELECT id FROM erp_material WHERE material_code = ? AND deleted = 0",
+                    item[0]);
+            jdbc.update(
+                    "INSERT INTO erp_bom_item " +
+                            "(bom_id, material_id, quantity, loss_rate, sort_no) VALUES (?, ?, ?, ?, ?)",
+                    bomId,
+                    materialId,
+                    item[1],
+                    item[2],
+                    sort++);
+        }
+    }
+
+    private void ensureOpeningStock(long adminUserId, long warehouseId) {
+        Object[][] stocks = {
+                {"FT-RM-001", new BigDecimal("50000")},
+                {"FT-RM-002", new BigDecimal("40000")},
+                {"FT-AUX-001", new BigDecimal("100")},
+                {"FT-AUX-002", new BigDecimal("3000")},
+                {"FT-AUX-003", new BigDecimal("3000")},
+                {"FT-FG-001", new BigDecimal("100")},
+        };
+        for (Object[] stock : stocks) {
+            long materialId = idOf(
+                    "SELECT id FROM erp_material WHERE material_code = ? AND deleted = 0",
+                    stock[0]);
+            Integer existing = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM inv_stock WHERE material_id = ? AND warehouse_id = ? " +
+                            "AND location_id = 0 AND batch_no = ''",
+                    Integer.class,
+                    materialId,
+                    warehouseId);
+            if (existing != null && existing > 0) {
+                continue;
+            }
+            BigDecimal quantity = (BigDecimal) stock[1];
+            BigDecimal cost = jdbc.queryForObject(
+                    "SELECT standard_cost FROM erp_material WHERE id = ?",
+                    BigDecimal.class,
+                    materialId);
+            jdbc.update(
+                    "INSERT INTO inv_stock " +
+                            "(material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity, unit_cost) " +
+                            "VALUES (?, ?, 0, '', ?, 0, ?)",
+                    materialId,
+                    warehouseId,
+                    quantity,
+                    cost);
+            jdbc.update(
+                    "INSERT INTO inv_stock_log " +
+                            "(biz_type, biz_no, biz_id, material_id, warehouse_id, location_id, batch_no, " +
+                            "quantity_change, balance_after, unit_cost, remark, created_by) " +
+                            "VALUES ('OPENING', 'OPENING-20261211', 0, ?, ?, 0, '', ?, ?, ?, '系统期初库存', ?)",
+                    materialId,
+                    warehouseId,
+                    quantity,
+                    quantity,
+                    cost,
+                    adminUserId);
+        }
+    }
+
     private long idOf(String sql) {
         Long id = jdbc.queryForObject(sql, Long.class);
+        if (id == null) {
+            throw new IllegalStateException("初始化数据失败");
+        }
+        return id;
+    }
+
+    private long idOf(String sql, Object value) {
+        Long id = jdbc.queryForObject(sql, Long.class, value);
         if (id == null) {
             throw new IllegalStateException("初始化数据失败");
         }

@@ -123,15 +123,20 @@ onMounted(load)
     <div class="panel-title">
       <div>
         <p class="page-kicker">PERMISSION CATALOG</p>
-        <h3>菜单、操作、接口与字段权限</h3>
-        <p class="muted">统一权限编码既用于前端控制，也用于后端接口鉴权。</p>
+        <h3>按业务模块组织权限资源</h3>
+        <p class="muted">每个一级节点对应一个业务模块，下级维护菜单、操作和接口权限。</p>
       </div>
       <el-button v-if="can('permission:edit')" type="primary" @click="openCreate(0)">
         新增权限
       </el-button>
     </div>
 
-    <el-table :data="treeData" row-key="id" :tree-props="{ children: 'children' }">
+    <el-table
+      :data="treeData"
+      row-key="id"
+      default-expand-all
+      :tree-props="{ children: 'children' }"
+    >
       <el-table-column prop="permissionName" label="权限名称" min-width="210" />
       <el-table-column prop="permissionCode" label="权限编码" min-width="210">
         <template #default="{ row }">

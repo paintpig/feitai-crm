@@ -998,6 +998,240 @@ code,
   font-weight: 600;
 }
 
+.erp-hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 20px;
+  padding: 26px 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  border-radius: 22px;
+  color: #eef8ff;
+  background:
+    radial-gradient(circle at 82% 10%, rgba(91, 192, 255, 0.28), transparent 30%),
+    linear-gradient(112deg, #071e38, #0d5d9f);
+  box-shadow: 0 20px 54px rgba(8, 51, 91, 0.2);
+}
+
+.erp-hero::after {
+  content: "";
+  position: absolute;
+  right: -34px;
+  bottom: -80px;
+  width: 250px;
+  height: 250px;
+  border: 1px solid rgba(160, 220, 255, 0.22);
+  border-radius: 50%;
+}
+
+.erp-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.erp-hero h2 {
+  margin: 5px 0 8px;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: clamp(26px, 3vw, 38px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+
+.erp-hero p {
+  max-width: 720px;
+  margin: 0;
+  color: rgba(227, 244, 255, 0.72);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.erp-hero .page-kicker {
+  color: rgba(173, 221, 255, 0.74);
+}
+
+.erp-hero-mark {
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 78px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(194, 231, 255, 0.28);
+  border-radius: 22px;
+  background: rgba(210, 240, 255, 0.1);
+  font-family: Georgia, serif;
+  font-size: 31px;
+}
+
+.erp-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.erp-summary-card {
+  padding: 18px 19px;
+  border: 1px solid rgba(32, 89, 139, 0.11);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 10px 34px rgba(22, 67, 109, 0.06);
+}
+
+a.erp-summary-card {
+  transition: 160ms ease;
+}
+
+a.erp-summary-card:hover {
+  border-color: rgba(23, 105, 194, 0.32);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 38px rgba(22, 67, 109, 0.1);
+}
+
+.dashboard-erp-metrics {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+.erp-summary-card span,
+.erp-summary-card small {
+  display: block;
+  color: #758ba0;
+  font-size: 11px;
+}
+
+.erp-summary-card strong {
+  display: block;
+  margin: 9px 0 5px;
+  color: #123b63;
+  font-family: Georgia, serif;
+  font-size: 27px;
+  font-weight: 500;
+}
+
+.erp-panel {
+  padding: 0;
+  overflow: hidden;
+}
+
+.erp-panel-head {
+  padding: 22px 24px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.erp-panel-head h3 {
+  margin: 4px 0 0;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: 23px;
+  font-weight: 500;
+}
+
+.erp-panel-body {
+  padding: 0 24px 24px;
+}
+
+.erp-tabs > .el-tabs__header {
+  margin: 0;
+  padding: 0 24px;
+}
+
+.erp-tabs > .el-tabs__content {
+  padding: 20px 24px 24px;
+}
+
+.erp-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.erp-filter-bar .toolbar {
+  flex: 1;
+}
+
+.money {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.document-no {
+  color: #125b97;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.line-items {
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid #e1ebf4;
+}
+
+.line-items-head {
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #315e88;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.erp-quick-note {
+  padding: 12px 14px;
+  border: 1px dashed #c9ddeb;
+  border-radius: 10px;
+  color: #678095;
+  background: #f7fbfe;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.erp-action-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.erp-detail-list {
+  display: grid;
+  gap: 10px;
+}
+
+.erp-detail-row {
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) repeat(3, minmax(80px, auto));
+  gap: 12px;
+  border: 1px solid #e4edf5;
+  border-radius: 10px;
+  background: #fbfdff;
+  font-size: 12px;
+}
+
+.erp-detail-row strong,
+.erp-detail-row small {
+  display: block;
+}
+
+.erp-detail-row small {
+  margin-top: 3px;
+  color: #7c91a5;
+}
+
+@media (max-width: 1100px) {
+  .erp-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1100px) {
   .admin-shell {
     grid-template-columns: 76px minmax(0, 1fr);
@@ -1066,6 +1300,24 @@ code,
   .form-grid,
   .form-grid-3 {
     grid-template-columns: 1fr;
+  }
+
+  .erp-summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .erp-hero {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .erp-hero-mark {
+    display: none;
+  }
+
+  .erp-panel-head {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .panel-title {

@@ -10,6 +10,10 @@ const data = ref({
   roles: 0,
   permissions: 0,
   activeAccounts: 0,
+  inventoryValue: 0,
+  pendingPurchaseOrders: 0,
+  activeWorkOrders: 0,
+  pendingSalesOrders: 0,
   organizationDistributionTree: [],
   recentEmployees: [],
 })
@@ -40,8 +44,8 @@ onMounted(async () => {
     <section class="welcome-panel">
       <div>
         <p class="page-kicker">FEITAI OPERATIONS CENTER</p>
-        <h2>飞泰智造 · 人员权限中枢</h2>
-        <p>服务电容器研发、生产与组织协同，让人员权限与制造业务保持同一节奏。</p>
+        <h2>飞泰智造 · 企业运营中枢</h2>
+        <p>贯通人员权限、采购、生产、库存与销售，让电容器制造业务在同一套数据底座上协同。</p>
       </div>
       <div class="capacitor-visual" aria-hidden="true">
         <span></span><i></i><span></span>
@@ -73,6 +77,29 @@ onMounted(async () => {
         <strong>{{ data.permissions }}</strong>
         <small>菜单、操作与接口</small>
       </article>
+    </section>
+
+    <section class="erp-summary-grid dashboard-erp-metrics">
+      <router-link to="/inventory" class="erp-summary-card">
+        <span>库存金额</span>
+        <strong>¥ {{ Number(data.inventoryValue || 0).toLocaleString('zh-CN') }}</strong>
+        <small>进入库存中心查看余额与流水</small>
+      </router-link>
+      <router-link to="/purchase" class="erp-summary-card">
+        <span>待处理采购</span>
+        <strong>{{ data.pendingPurchaseOrders || 0 }}</strong>
+        <small>采购申请、订单和到货入库</small>
+      </router-link>
+      <router-link to="/production" class="erp-summary-card">
+        <span>在制工单</span>
+        <strong>{{ data.activeWorkOrders || 0 }}</strong>
+        <small>领料、报工与完工入库</small>
+      </router-link>
+      <router-link to="/sales" class="erp-summary-card">
+        <span>待出库订单</span>
+        <strong>{{ data.pendingSalesOrders || 0 }}</strong>
+        <small>库存扣减与销售出库</small>
+      </router-link>
     </section>
 
     <section class="panel">

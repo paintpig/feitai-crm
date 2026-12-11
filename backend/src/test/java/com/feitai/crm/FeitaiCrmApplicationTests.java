@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -41,6 +42,28 @@ class FeitaiCrmApplicationTests {
     void unauthenticatedRequestIsRejected() throws Exception {
         mockMvc.perform(get("/api/employees"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void permissionResourcesAreGroupedByModules() throws Exception {
+        String adminToken = login("admin", "Admin@123456");
+        JsonNode permissions = read(mockMvc.perform(get("/api/permissions")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+
+        long personnelCatalogId = findIdByField(permissions, "permissionCode", "personnel:catalog");
+        long employeeViewId = findIdByField(permissions, "permissionCode", "employee:view");
+        long masterViewId = findIdByField(permissions, "permissionCode", "master:view");
+
+        assertEquals(0, findNodeByField(permissions, "permissionCode", "master:view")
+                .path("parentId").asLong());
+        assertEquals(masterViewId, findNodeByField(permissions, "permissionCode", "master:edit")
+                .path("parentId").asLong());
+        assertEquals(personnelCatalogId, findNodeByField(permissions, "permissionCode", "employee:view")
+                .path("parentId").asLong());
+        assertEquals(employeeViewId, findNodeByField(permissions, "permissionCode", "employee:edit")
+                .path("parentId").asLong());
     }
 
     @Test
@@ -169,6 +192,189 @@ class FeitaiCrmApplicationTests {
 
         mockMvc.perform(get("/api/roles").header("Authorization", bearer(userToken)))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/erp/master").header("Authorization", bearer(userToken)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void completeErpBusinessFlow() throws Exception {
+        String adminToken = login("admin", "Admin@123456");
+        JsonNode master = read(mockMvc.perform(get("/api/erp/master")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        mockMvc.perform(get("/api/erp/master/materials")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+
+        long rawMaterialId = findIdByField(master.get("materials"), "materialCode", "FT-RM-001");
+        long productId = findIdByField(master.get("materials"), "materialCode", "FT-FG-001");
+        long supplierId = findIdByField(master.get("suppliers"), "supplierCode", "SUP-FT-001");
+        long customerId = findIdByField(master.get("customers"), "customerCode", "CUS-FT-001");
+        long warehouseId = findIdByField(master.get("warehouses"), "warehouseCode", "WH-FT-001");
+        long bomId = findIdByField(master.get("boms"), "bomCode", "BOM-FT-FG-001-V1");
+
+        BigDecimal rawBefore = inventoryQuantity(adminToken, rawMaterialId, warehouseId);
+        BigDecimal productBefore = inventoryQuantity(adminToken, productId, warehouseId);
+
+        Map<String, Object> purchaseOrderBody = map(
+                "supplierId", supplierId,
+                "orderDate", "2026-12-11",
+                "expectedDate", "2026-12-13",
+                "remark", "ERP自动化测试采购",
+                "items", Arrays.asList(map(
+                        "materialId", rawMaterialId,
+                        "quantity", 50,
+                        "unitPrice", 0.55,
+                        "remark", "补充阳极箔")));
+        JsonNode purchaseOrder = read(mockMvc.perform(post("/api/erp/purchase/orders")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(purchaseOrderBody)))
+                .andExpect(status().isCreated())
+                .andReturn());
+
+        Map<String, Object> receiptBody = map(
+                "orderId", purchaseOrder.get("id").asLong(),
+                "warehouseId", warehouseId,
+                "receiptDate", "2026-12-11",
+                "remark", "测试到货");
+        JsonNode receipt = read(mockMvc.perform(post("/api/erp/purchase/receipts")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(receiptBody)))
+                .andExpect(status().isCreated())
+                .andReturn());
+
+        mockMvc.perform(post("/api/erp/purchase/receipts/" + receipt.get("id").asLong() + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"));
+        assertEquals(
+                rawBefore.add(new BigDecimal("50")).compareTo(
+                        inventoryQuantity(adminToken, rawMaterialId, warehouseId)),
+                0);
+
+        Map<String, Object> workOrderBody = map(
+                "productId", productId,
+                "bomId", bomId,
+                "plannedQuantity", 10,
+                "startDate", "2026-12-11",
+                "dueDate", "2026-12-12",
+                "priority", "HIGH",
+                "warehouseId", warehouseId,
+                "remark", "ERP自动化测试工单");
+        JsonNode workOrder = read(mockMvc.perform(post("/api/erp/production/work-orders")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(workOrderBody)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.materials.length()").value(5))
+                .andReturn());
+        long workOrderId = workOrder.get("id").asLong();
+
+        mockMvc.perform(post("/api/erp/production/work-orders/" + workOrderId + "/release")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RELEASED"));
+        mockMvc.perform(post("/api/erp/production/work-orders/" + workOrderId + "/issue")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        Map<String, Object> reportBody = map(
+                "goodQuantity", 10,
+                "defectQuantity", 0,
+                "processName", "总装",
+                "actionDate", "2026-12-11");
+        mockMvc.perform(post("/api/erp/production/work-orders/" + workOrderId + "/report")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(reportBody)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        Map<String, Object> finishBody = map(
+                "goodQuantity", 10,
+                "actionDate", "2026-12-11",
+                "warehouseId", warehouseId,
+                "batchNo", "MO-TEST");
+        mockMvc.perform(post("/api/erp/production/work-orders/" + workOrderId + "/finish")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(finishBody)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+        assertEquals(
+                productBefore.add(new BigDecimal("10")).compareTo(
+                        inventoryQuantity(adminToken, productId, warehouseId)),
+                0);
+
+        Map<String, Object> salesOrderBody = map(
+                "customerId", customerId,
+                "orderDate", "2026-12-11",
+                "deliveryDate", "2026-12-12",
+                "remark", "ERP自动化测试销售",
+                "items", Arrays.asList(map(
+                        "materialId", productId,
+                        "quantity", 4,
+                        "unitPrice", 8.6,
+                        "remark", "客户试用订单")));
+        JsonNode salesOrder = read(mockMvc.perform(post("/api/erp/sales/orders")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(salesOrderBody)))
+                .andExpect(status().isCreated())
+                .andReturn());
+
+        Map<String, Object> deliveryBody = map(
+                "orderId", salesOrder.get("id").asLong(),
+                "warehouseId", warehouseId,
+                "deliveryDate", "2026-12-11",
+                "remark", "测试出库");
+        JsonNode delivery = read(mockMvc.perform(post("/api/erp/sales/deliveries")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(deliveryBody)))
+                .andExpect(status().isCreated())
+                .andReturn());
+        mockMvc.perform(post("/api/erp/sales/deliveries/" + delivery.get("id").asLong() + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"));
+        assertEquals(
+                productBefore.add(new BigDecimal("6")).compareTo(
+                        inventoryQuantity(adminToken, productId, warehouseId)),
+                0);
+
+        Map<String, Object> returnBody = map(
+                "deliveryId", delivery.get("id").asLong(),
+                "warehouseId", warehouseId,
+                "returnDate", "2026-12-11",
+                "reason", "客户包装破损退回");
+        JsonNode salesReturn = read(mockMvc.perform(post("/api/erp/sales/returns")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(returnBody)))
+                .andExpect(status().isCreated())
+                .andReturn());
+        mockMvc.perform(post("/api/erp/sales/returns/" + salesReturn.get("id").asLong() + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"));
+        assertEquals(
+                productBefore.add(new BigDecimal("10")).compareTo(
+                        inventoryQuantity(adminToken, productId, warehouseId)),
+                0);
+
+        mockMvc.perform(get("/api/erp/inventory/logs")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].bizType").exists());
+        mockMvc.perform(get("/api/erp/production/summary")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.workOrders").isArray());
     }
 
     private String login(String username, String password) throws Exception {
@@ -191,9 +397,13 @@ class FeitaiCrmApplicationTests {
     }
 
     private long findIdByField(JsonNode list, String field, String value) {
+        return findNodeByField(list, field, value).path("id").asLong();
+    }
+
+    private JsonNode findNodeByField(JsonNode list, String field, String value) {
         for (JsonNode item : list) {
             if (value.equals(item.path(field).asText())) {
-                return item.path("id").asLong();
+                return item;
             }
         }
         throw new AssertionError("未找到 " + field + "=" + value);
@@ -206,6 +416,22 @@ class FeitaiCrmApplicationTests {
             }
         }
         throw new AssertionError("未找到 " + field + "=" + value);
+    }
+
+    private BigDecimal inventoryQuantity(String token, long materialId, long warehouseId)
+            throws Exception {
+        JsonNode inventory = read(mockMvc.perform(get("/api/erp/inventory")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andReturn());
+        BigDecimal total = BigDecimal.ZERO;
+        for (JsonNode row : inventory) {
+            if (row.path("materialId").asLong() == materialId
+                    && row.path("warehouseId").asLong() == warehouseId) {
+                total = total.add(new BigDecimal(row.path("quantity").asText()));
+            }
+        }
+        return total;
     }
 
     private Map<String, Object> map(Object... values) {
