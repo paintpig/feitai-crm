@@ -100,6 +100,21 @@ public final class ErpDtos {
         public Integer status = 1;
     }
 
+    public static class WarehouseLocationRequest {
+        @NotNull(message = "请选择仓库")
+        public Long warehouseId;
+
+        @NotBlank(message = "不能为空")
+        @Size(max = 64)
+        public String locationCode;
+
+        @NotBlank(message = "不能为空")
+        @Size(max = 128)
+        public String locationName;
+
+        public Integer status = 1;
+    }
+
     public static class BomItemRequest {
         @NotNull(message = "不能为空")
         public Long materialId;
@@ -246,5 +261,153 @@ public final class ErpDtos {
 
         public String returnDate;
         public String reason;
+    }
+
+    public static class WarehouseFreezeRequest {
+        @NotNull(message = "请选择库存余额")
+        public Long stockId;
+
+        @NotNull(message = "不能为空")
+        @DecimalMin(value = "0.0001", message = "冻结数量必须大于 0")
+        public BigDecimal quantity;
+
+        @NotBlank(message = "请选择冻结类型")
+        public String freezeType;
+
+        public String sourceNo;
+        public String remark;
+    }
+
+    public static class WarehouseUnfreezeRequest {
+        @NotNull(message = "不能为空")
+        @DecimalMin(value = "0.0001", message = "解冻数量必须大于 0")
+        public BigDecimal quantity;
+
+        public String remark;
+    }
+
+    public static class WarehouseTransferItemRequest {
+        @NotNull(message = "请选择物料")
+        public Long materialId;
+
+        public Long fromLocationId;
+        public Long toLocationId;
+        public String batchNo;
+
+        @NotNull(message = "不能为空")
+        @DecimalMin(value = "0.0001", message = "调拨数量必须大于 0")
+        public BigDecimal quantity;
+
+        public String remark;
+    }
+
+    public static class WarehouseTransferRequest {
+        public String transferDate;
+
+        @NotNull(message = "请选择调出仓库")
+        public Long fromWarehouseId;
+
+        @NotNull(message = "请选择调入仓库")
+        public Long toWarehouseId;
+
+        public String remark;
+
+        @Valid
+        @NotEmpty(message = "至少需要一条调拨明细")
+        public List<WarehouseTransferItemRequest> items = new ArrayList<>();
+    }
+
+    public static class WarehouseTransferReverseRequest {
+        public String reason;
+    }
+
+    public static class WarehouseCheckRequest {
+        public String checkDate;
+
+        @NotNull(message = "请选择盘点仓库")
+        public Long warehouseId;
+
+        public Long locationId;
+        public String remark;
+    }
+
+    public static class WarehouseCheckItemRequest {
+        @NotNull(message = "不能为空")
+        public Long id;
+
+        @NotNull(message = "不能为空")
+        @DecimalMin(value = "0", message = "实盘数量不能小于 0")
+        public BigDecimal actualQuantity;
+
+        public String remark;
+    }
+
+    public static class WarehouseCheckSaveRequest {
+        public Boolean submit = Boolean.FALSE;
+
+        @Valid
+        @NotEmpty(message = "盘点明细不能为空")
+        public List<WarehouseCheckItemRequest> items = new ArrayList<>();
+    }
+
+    public static class WarehouseOtherIoItemRequest {
+        @NotNull(message = "请选择物料")
+        public Long materialId;
+
+        @NotNull(message = "请选择仓库")
+        public Long warehouseId;
+
+        public Long locationId;
+        public String batchNo;
+
+        @NotNull(message = "不能为空")
+        @DecimalMin(value = "0.0001", message = "数量必须大于 0")
+        public BigDecimal quantity;
+
+        @DecimalMin(value = "0", message = "单位成本不能小于 0")
+        public BigDecimal unitCost = BigDecimal.ZERO;
+
+        public String remark;
+    }
+
+    public static class WarehouseOtherIoRequest {
+        @NotBlank(message = "请选择出入库类型")
+        public String ioType;
+
+        public String businessDate;
+        public String sourceNo;
+        public String remark;
+
+        @Valid
+        @NotEmpty(message = "至少需要一条出入库明细")
+        public List<WarehouseOtherIoItemRequest> items = new ArrayList<>();
+    }
+
+    public static class WarehouseAdjustItemRequest {
+        @NotNull(message = "请选择物料")
+        public Long materialId;
+
+        @NotNull(message = "请选择仓库")
+        public Long warehouseId;
+
+        public Long locationId;
+        public String batchNo;
+
+        @NotNull(message = "不能为空")
+        public BigDecimal quantity;
+
+        @DecimalMin(value = "0", message = "单位成本不能小于 0")
+        public BigDecimal unitCost = BigDecimal.ZERO;
+
+        public String remark;
+    }
+
+    public static class WarehouseAdjustRequest {
+        public String adjustDate;
+        public String remark;
+
+        @Valid
+        @NotEmpty(message = "至少需要一条调整明细")
+        public List<WarehouseAdjustItemRequest> items = new ArrayList<>();
     }
 }

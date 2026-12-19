@@ -26,6 +26,10 @@ export const statusMeta = {
   IN_PROGRESS: ['生产中', 'warning'],
   COMPLETED: ['已完工', 'success'],
   POSTED: ['已过账', 'success'],
+  ACTIVE: ['有效', 'warning'],
+  FROZEN: ['已冻结', 'warning'],
+  PARTIAL_RELEASED: ['部分解冻', 'warning'],
+  REVERSED: ['已冲销', 'danger'],
   CLOSED: ['已关闭', 'info'],
   CANCELLED: ['已取消', 'danger'],
 }
@@ -47,6 +51,11 @@ export function rowNumber(row) {
     row.workOrderNo ||
     row.deliveryNo ||
     row.returnNo ||
+    row.ioNo ||
+    row.otherIoNo ||
+    row.transferNo ||
+    row.checkNo ||
+    row.freezeNo ||
     row.documentNo ||
     row.bomCode ||
     row.code ||

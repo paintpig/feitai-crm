@@ -23,8 +23,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -37,6 +40,9 @@ class FeitaiCrmApplicationTests {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     void unauthenticatedRequestIsRejected() throws Exception {
@@ -377,6 +383,398 @@ class FeitaiCrmApplicationTests {
                 .andExpect(jsonPath("$.workOrders").isArray());
     }
 
+    @Test
+    void completeWarehouseManagementFlow() throws Exception {
+        String adminToken = login("admin", "Admin@123456");
+        JsonNode master = read(mockMvc.perform(get("/api/erp/master")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        long rawMaterialId = findIdByField(master.get("materials"), "materialCode", "FT-RM-001");
+        long warehouseId = findIdByField(master.get("warehouses"), "warehouseCode", "WH-FT-001");
+        JsonNode balances = read(mockMvc.perform(get("/api/erp/warehouse/balances")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        JsonNode source = findBalance(balances, rawMaterialId, warehouseId, null);
+        long sourceLocationId = source.path("locationId").asLong();
+        String sourceBatchNo = source.path("batchNo").asText();
+        BigDecimal sourceQuantity = new BigDecimal(source.path("quantity").asText());
+        BigDecimal sourceAvailable = new BigDecimal(source.path("availableQuantity").asText());
+
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        JsonNode location = read(mockMvc.perform(post("/api/erp/warehouse/locations")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "warehouseId", warehouseId,
+                                "locationCode", "TEST-" + suffix,
+                                "locationName", "测试库位-" + suffix,
+                                "status", 1))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        long targetLocationId = location.get("id").asLong();
+
+        JsonNode freeze = read(mockMvc.perform(post("/api/erp/warehouse/freezes")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "stockId", source.path("id").asLong(),
+                                "quantity", 5,
+                                "freezeType", "QC_LOCK",
+                                "sourceNo", "TEST-QC-" + suffix,
+                                "remark", "自动化测试冻结"))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        assertEquals(
+                0,
+                sourceAvailable.subtract(new BigDecimal("5")).compareTo(
+                        balanceAvailable(
+                                adminToken,
+                                rawMaterialId,
+                                warehouseId,
+                                sourceLocationId,
+                                sourceBatchNo)));
+
+        mockMvc.perform(post("/api/erp/warehouse/freezes/" + freeze.get("id").asLong() + "/unfreeze")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "quantity", 2,
+                                "remark", "自动化测试部分解冻"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.quantity").value(3));
+        assertEquals(
+                0,
+                sourceAvailable.subtract(new BigDecimal("3")).compareTo(
+                        balanceAvailable(
+                                adminToken,
+                                rawMaterialId,
+                                warehouseId,
+                                sourceLocationId,
+                                sourceBatchNo)));
+
+        mockMvc.perform(post("/api/erp/warehouse/freezes/" + freeze.get("id").asLong() + "/unfreeze")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "quantity", 3,
+                                "remark", "自动化测试剩余解冻"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RELEASED"));
+        assertEquals(
+                0,
+                sourceAvailable.compareTo(
+                        balanceAvailable(
+                                adminToken,
+                                rawMaterialId,
+                                warehouseId,
+                                sourceLocationId,
+                                sourceBatchNo)));
+
+        JsonNode transfer = read(mockMvc.perform(post("/api/erp/warehouse/transfers")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "transferDate", "2026-12-16",
+                                "fromWarehouseId", warehouseId,
+                                "toWarehouseId", warehouseId,
+                                "remark", "自动化测试调拨",
+                                "items", Arrays.asList(map(
+                                        "materialId", rawMaterialId,
+                                        "fromLocationId", sourceLocationId,
+                                        "toLocationId", targetLocationId,
+                                        "batchNo", sourceBatchNo,
+                                        "quantity", 2))))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        long transferId = transfer.get("id").asLong();
+        mockMvc.perform(post("/api/erp/warehouse/transfers/" + transferId + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"));
+        assertEquals(
+                0,
+                new BigDecimal("2").compareTo(
+                        balanceQuantity(
+                                adminToken,
+                                rawMaterialId,
+                                warehouseId,
+                                targetLocationId,
+                                sourceBatchNo)));
+        assertEquals(
+                0,
+                sourceQuantity.subtract(new BigDecimal("2")).compareTo(
+                        balanceQuantity(
+                                adminToken,
+                                rawMaterialId,
+                                warehouseId,
+                                sourceLocationId,
+                                sourceBatchNo)));
+
+        mockMvc.perform(post("/api/erp/warehouse/transfers/" + transferId + "/reverse")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map("reason", "自动化测试冲销"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REVERSED"));
+        assertEquals(
+                0,
+                sourceQuantity.compareTo(
+                        balanceQuantity(
+                                adminToken,
+                                rawMaterialId,
+                                warehouseId,
+                                sourceLocationId,
+                                sourceBatchNo)));
+
+        JsonNode check = read(mockMvc.perform(post("/api/erp/warehouse/checks")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "checkDate", "2026-12-16",
+                                "warehouseId", warehouseId,
+                                "remark", "自动化测试盘点"))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        long checkId = check.get("id").asLong();
+        List<Map<String, Object>> countedItems = new ArrayList<>();
+        BigDecimal previousBook = BigDecimal.ZERO;
+        for (JsonNode item : check.get("items")) {
+            BigDecimal book = new BigDecimal(item.path("bookQuantity").asText());
+            BigDecimal actual = book;
+            if (item.path("materialId").asLong() == rawMaterialId
+                    && item.path("locationId").asLong() == sourceLocationId) {
+                actual = book.add(BigDecimal.ONE);
+                previousBook = book;
+            }
+            countedItems.add(map(
+                    "id", item.path("id").asLong(),
+                    "actualQuantity", actual,
+                    "remark", "自动化盘点"));
+        }
+        mockMvc.perform(put("/api/erp/warehouse/checks/" + checkId)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "submit", true,
+                                "items", countedItems))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"));
+        mockMvc.perform(post("/api/erp/warehouse/checks/" + checkId + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"));
+        assertEquals(
+                0,
+                previousBook.add(BigDecimal.ONE).compareTo(
+                        balanceQuantity(
+                                adminToken,
+                                rawMaterialId,
+                                warehouseId,
+                                sourceLocationId,
+                                sourceBatchNo)));
+
+        JsonNode adjustment = read(mockMvc.perform(post("/api/erp/warehouse/adjustments")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "adjustDate", "2026-12-16",
+                                "remark", "自动化测试手工调整",
+                                "items", Arrays.asList(map(
+                                        "materialId", rawMaterialId,
+                                        "warehouseId", warehouseId,
+                                        "locationId", sourceLocationId,
+                                        "batchNo", sourceBatchNo,
+                                        "quantity", 1,
+                                        "unitCost", 0.55,
+                                        "remark", "盘盈补录"))))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        mockMvc.perform(post("/api/erp/warehouse/adjustments/" + adjustment.get("id").asLong() + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"));
+
+        JsonNode otherIo = read(mockMvc.perform(post("/api/erp/warehouse/other-io")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "ioType", "SCRAP_OUT",
+                                "businessDate", "2026-12-16",
+                                "remark", "自动化库存不足测试",
+                                "items", Arrays.asList(map(
+                                        "materialId", rawMaterialId,
+                                        "warehouseId", warehouseId,
+                                        "locationId", sourceLocationId,
+                                        "batchNo", sourceBatchNo,
+                                        "quantity", 999999999,
+                                        "unitCost", 0.55))))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        mockMvc.perform(post("/api/erp/warehouse/other-io/" + otherIo.get("id").asLong() + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(get("/api/erp/warehouse/summary")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stockLineCount").isNumber());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void warehouseFifoAndTransferRollbackAreAtomic() throws Exception {
+        String adminToken = login("admin", "Admin@123456");
+        JsonNode master = read(mockMvc.perform(get("/api/erp/master")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        long materialId = findIdByField(master.get("materials"), "materialCode", "FT-RM-001");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String warehouseCode = "TST-" + suffix;
+        Long testWarehouseId = null;
+        Long testOtherIoId = null;
+        Long testTransferId = null;
+
+        try {
+        jdbc.update(
+                "INSERT INTO erp_warehouse " +
+                        "(warehouse_code, warehouse_name, manager_name, status, deleted) " +
+                        "VALUES (?, ?, '自动化测试', 1, 0)",
+                warehouseCode,
+                "仓库测试-" + suffix);
+        long warehouseId = jdbc.queryForObject(
+                "SELECT id FROM erp_warehouse WHERE warehouse_code = ?",
+                Long.class,
+                warehouseCode);
+        testWarehouseId = warehouseId;
+        jdbc.update(
+                "INSERT INTO erp_location " +
+                        "(warehouse_id, location_code, location_name, status) VALUES (?, ?, ?, 1)",
+                warehouseId,
+                "T-" + suffix,
+                "目标库位-" + suffix);
+        long targetLocationId = jdbc.queryForObject(
+                "SELECT id FROM erp_location WHERE warehouse_id = ? AND location_code = ?",
+                Long.class,
+                warehouseId,
+                "T-" + suffix);
+
+        jdbc.update(
+                "INSERT INTO inv_stock " +
+                        "(material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity, " +
+                        "unit_cost, received_at) VALUES (?, ?, 0, ?, 2, 0, 0.5, '2026-12-01 08:00:00')",
+                materialId,
+                warehouseId,
+                "OLD");
+        jdbc.update(
+                "INSERT INTO inv_stock " +
+                        "(material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity, " +
+                        "unit_cost, received_at) VALUES (?, ?, 0, ?, 3, 0, 0.5, '2026-12-02 08:00:00')",
+                materialId,
+                warehouseId,
+                "NEW");
+
+        JsonNode fifoOut = read(mockMvc.perform(post("/api/erp/warehouse/other-io")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "ioType", "SAMPLE_OUT",
+                                "businessDate", "2026-12-16",
+                                "remark", "自动化 FIFO 出库",
+                                "items", Arrays.asList(map(
+                                        "materialId", materialId,
+                                        "warehouseId", warehouseId,
+                                        "quantity", 3,
+                                        "unitCost", 0.5))))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        testOtherIoId = fifoOut.get("id").asLong();
+        mockMvc.perform(post("/api/erp/warehouse/other-io/" + fifoOut.get("id").asLong() + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(
+                        balanceQuantity(adminToken, materialId, warehouseId, 0, "OLD")));
+        assertEquals(
+                0,
+                new BigDecimal("2").compareTo(
+                        balanceQuantity(adminToken, materialId, warehouseId, 0, "NEW")));
+
+        jdbc.update(
+                "INSERT INTO inv_stock " +
+                        "(material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity, " +
+                        "unit_cost, received_at) VALUES (?, ?, 0, 'ROLLBACK', 10, 0, 0.5, CURRENT_TIMESTAMP(3))",
+                materialId,
+                warehouseId);
+        JsonNode transfer = read(mockMvc.perform(post("/api/erp/warehouse/transfers")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "transferDate", "2026-12-16",
+                                "fromWarehouseId", warehouseId,
+                                "toWarehouseId", warehouseId,
+                                "remark", "自动化调拨回滚",
+                                "items", Arrays.asList(
+                                        map(
+                                                "materialId", materialId,
+                                                "fromLocationId", 0,
+                                                "toLocationId", targetLocationId,
+                                                "batchNo", "ROLLBACK",
+                                                "quantity", 10),
+                                        map(
+                                                "materialId", materialId,
+                                                "fromLocationId", 0,
+                                                "toLocationId", targetLocationId,
+                                                "batchNo", "ROLLBACK",
+                                                "quantity", 10))))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        testTransferId = transfer.get("id").asLong();
+        mockMvc.perform(post("/api/erp/warehouse/transfers/" + transfer.get("id").asLong() + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isConflict());
+        assertEquals(
+                0,
+                new BigDecimal("10").compareTo(
+                        balanceQuantity(adminToken, materialId, warehouseId, 0, "ROLLBACK")));
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(
+                        balanceQuantity(
+                                adminToken,
+                                materialId,
+                                warehouseId,
+                                targetLocationId,
+                                "ROLLBACK")));
+        } finally {
+            if (testOtherIoId != null) {
+                jdbc.update("DELETE FROM wh_other_io_item WHERE io_id = ?", testOtherIoId);
+                jdbc.update("DELETE FROM wh_other_io_main WHERE id = ?", testOtherIoId);
+            }
+            if (testTransferId != null) {
+                jdbc.update("DELETE FROM wh_transfer_item WHERE transfer_id = ?", testTransferId);
+                jdbc.update("DELETE FROM wh_transfer_main WHERE id = ?", testTransferId);
+            }
+            if (testWarehouseId != null) {
+                jdbc.update("DELETE FROM inv_stock_log WHERE warehouse_id = ?", testWarehouseId);
+                jdbc.update("DELETE FROM inv_stock WHERE warehouse_id = ?", testWarehouseId);
+                jdbc.update("DELETE FROM erp_location WHERE warehouse_id = ?", testWarehouseId);
+                jdbc.update("DELETE FROM erp_warehouse WHERE id = ?", testWarehouseId);
+            }
+        }
+    }
+
+    @Test
+    @WithMockUser(authorities = "inventory:view")
+    void warehousePermissionIsRequired() throws Exception {
+        mockMvc.perform(get("/api/erp/warehouse/summary"))
+                .andExpect(status().isForbidden());
+    }
+
     private String login(String username, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -432,6 +830,62 @@ class FeitaiCrmApplicationTests {
             }
         }
         return total;
+    }
+
+    private BigDecimal balanceQuantity(
+            String token,
+            long materialId,
+            long warehouseId,
+            long locationId,
+            String batchNo) throws Exception {
+        JsonNode row = findBalanceRow(token, materialId, warehouseId, locationId, batchNo);
+        return row == null ? BigDecimal.ZERO : new BigDecimal(row.path("quantity").asText());
+    }
+
+    private BigDecimal balanceAvailable(
+            String token,
+            long materialId,
+            long warehouseId,
+            long locationId,
+            String batchNo) throws Exception {
+        JsonNode row = findBalanceRow(token, materialId, warehouseId, locationId, batchNo);
+        return row == null ? BigDecimal.ZERO : new BigDecimal(row.path("availableQuantity").asText());
+    }
+
+    private JsonNode findBalanceRow(
+            String token,
+            long materialId,
+            long warehouseId,
+            long locationId,
+            String batchNo) throws Exception {
+        JsonNode inventory = read(mockMvc.perform(get("/api/erp/warehouse/balances")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andReturn());
+        for (JsonNode row : inventory) {
+            if (row.path("materialId").asLong() == materialId
+                    && row.path("warehouseId").asLong() == warehouseId
+                    && row.path("locationId").asLong() == locationId
+                    && batchNo.equals(row.path("batchNo").asText())) {
+                return row;
+            }
+        }
+        return null;
+    }
+
+    private JsonNode findBalance(
+            JsonNode balances,
+            long materialId,
+            long warehouseId,
+            Long locationId) {
+        for (JsonNode row : balances) {
+            if (row.path("materialId").asLong() == materialId
+                    && row.path("warehouseId").asLong() == warehouseId
+                    && (locationId == null || row.path("locationId").asLong() == locationId)) {
+                return row;
+            }
+        }
+        throw new AssertionError("未找到库存余额");
     }
 
     private Map<String, Object> map(Object... values) {

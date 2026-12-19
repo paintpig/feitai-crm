@@ -30,13 +30,13 @@ public class MasterDataController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('master:view','purchase:view','production:view','sales:view','inventory:view')")
+    @PreAuthorize("hasAnyAuthority('master:view','purchase:view','production:view','sales:view','inventory:view','warehouse:view')")
     public Map<String, Object> overview() {
         return masterService.overview();
     }
 
     @GetMapping("/materials")
-    @PreAuthorize("hasAnyAuthority('master:view','purchase:view','production:view','sales:view','inventory:view')")
+    @PreAuthorize("hasAnyAuthority('master:view','purchase:view','production:view','sales:view','inventory:view','warehouse:view')")
     public List<Map<String, Object>> materials() {
         return masterService.materials();
     }
@@ -120,7 +120,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/warehouses")
-    @PreAuthorize("hasAnyAuthority('master:view','inventory:view','purchase:view','production:view','sales:view')")
+    @PreAuthorize("hasAnyAuthority('master:view','inventory:view','warehouse:view','purchase:view','production:view','sales:view')")
     public List<Map<String, Object>> warehouses() {
         return masterService.warehouses();
     }

@@ -69,6 +69,12 @@ const routes = [
         meta: { title: '库存中心', permission: 'inventory:view' },
       },
       {
+        path: 'warehouse',
+        name: 'warehouse',
+        component: () => import('./views/WarehouseView.vue'),
+        meta: { title: '仓库管理', permission: 'warehouse:view' },
+      },
+      {
         path: 'purchase',
         name: 'purchase',
         component: () => import('./views/PurchaseView.vue'),

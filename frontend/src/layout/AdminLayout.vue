@@ -10,6 +10,7 @@ const navItems = [
   { path: '/dashboard', label: '工作台', mark: '台', permission: 'dashboard:view' },
   { path: '/master-data', label: '基础资料', mark: '资', permission: 'master:view' },
   { path: '/inventory', label: '库存中心', mark: '库', permission: 'inventory:view' },
+  { path: '/warehouse', label: '仓库管理', mark: '仓', permission: 'warehouse:view' },
   { path: '/purchase', label: '采购管理', mark: '采', permission: 'purchase:view' },
   { path: '/production', label: '生产管理', mark: '产', permission: 'production:view' },
   { path: '/sales', label: '销售管理', mark: '销', permission: 'sales:view' },

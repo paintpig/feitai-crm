@@ -57,6 +57,9 @@ public class DataInitializer implements ApplicationRunner {
         ensurePermission("master:view", "基础资料", "MENU", "/master-data", 100);
         ensureChildPermission(permissionId("master:view"), "master:edit", "维护基础资料", "ACTION", null, 101);
         ensurePermission("inventory:view", "库存中心", "MENU", "/inventory", 110);
+        ensurePermission("warehouse:view", "仓库管理", "MENU", "/warehouse", 115);
+        long warehouseViewId = permissionId("warehouse:view");
+        ensureChildPermission(warehouseViewId, "warehouse:edit", "维护仓库业务", "ACTION", null, 116);
         ensurePermission("purchase:view", "采购管理", "MENU", "/purchase", 120);
         ensureChildPermission(permissionId("purchase:view"), "purchase:edit", "维护采购业务", "ACTION", null, 121);
         ensurePermission("production:view", "生产管理", "MENU", "/production", 130);
@@ -290,6 +293,7 @@ public class DataInitializer implements ApplicationRunner {
         ensureBom(productId);
         long warehouseId = idOf(
                 "SELECT id FROM erp_warehouse WHERE warehouse_code = 'WH-FT-001' AND deleted = 0");
+        ensureLocation(warehouseId, "A-01-01", "原料库位 A-01-01");
         ensureOpeningStock(adminUserId, warehouseId);
     }
 
@@ -384,6 +388,22 @@ public class DataInitializer implements ApplicationRunner {
                     code,
                     name,
                     manager);
+        }
+    }
+
+    private void ensureLocation(long warehouseId, String code, String name) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM erp_location WHERE warehouse_id = ? AND location_code = ?",
+                Integer.class,
+                warehouseId,
+                code);
+        if (count == null || count == 0) {
+            jdbc.update(
+                    "INSERT INTO erp_location " +
+                            "(warehouse_id, location_code, location_name, status) VALUES (?, ?, ?, 1)",
+                    warehouseId,
+                    code,
+                    name);
         }
     }
 
