@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.SalesMapper">
+
+    <select id="orders" resultType="java.util.LinkedHashMap">
+        SELECT o.id, o.order_no AS orderNo, o.customer_id AS customerId,
+               c.customer_name AS customerName, o.order_date AS orderDate,
+               o.delivery_date AS deliveryDate, o.status, o.total_amount AS totalAmount,
+               o.remark, o.created_at AS createdAt,
+               (SELECT COUNT(*) FROM sal_order_item i WHERE i.order_id = o.id) AS itemCount,
+               (SELECT COALESCE(SUM(i.delivered_quantity), 0) FROM sal_order_item i
+                    WHERE i.order_id = o.id) AS deliveredQuantity
+        FROM sal_order o JOIN erp_customer c ON c.id = o.customer_id
+        ORDER BY o.id DESC
+    </select>
+
+    <select id="deliveries" resultType="java.util.LinkedHashMap">
+        SELECT d.id, d.delivery_no AS deliveryNo, d.order_id AS orderId,
+               o.order_no AS orderNo, d.customer_id AS customerId,
+               c.customer_name AS customerName, d.delivery_date AS deliveryDate,
+               d.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               d.status, d.remark, d.created_at AS createdAt,
+               (SELECT COUNT(*) FROM sal_delivery_item i WHERE i.delivery_id = d.id) AS itemCount
+        FROM sal_delivery d
+        JOIN sal_order o ON o.id = d.order_id
+        JOIN erp_customer c ON c.id = d.customer_id
+        JOIN erp_warehouse w ON w.id = d.warehouse_id
+        ORDER BY d.id DESC
+    </select>
+
+    <select id="returns" resultType="java.util.LinkedHashMap">
+        SELECT r.id, r.return_no AS returnNo, r.delivery_id AS deliveryId,
+               d.delivery_no AS deliveryNo, r.customer_id AS customerId,
+               c.customer_name AS customerName, r.return_date AS returnDate,
+               r.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               r.reason, r.status, r.created_at AS createdAt,
+               (SELECT COUNT(*) FROM sal_return_item i WHERE i.return_id = r.id) AS itemCount
+        FROM sal_return r
+        JOIN sal_delivery d ON d.id = r.delivery_id
+        JOIN erp_customer c ON c.id = r.customer_id
+        JOIN erp_warehouse w ON w.id = r.warehouse_id
+        ORDER BY r.id DESC
+    </select>
+
+    <insert id="insertSalesOrder">
+        INSERT INTO sal_order
+            (order_no, customer_id, order_date, delivery_date, status, total_amount,
+             remark, created_by)
+        VALUES (#{orderNo}, #{customerId}, #{orderDate}, #{deliveryDate},
+                'APPROVED', #{totalAmount}, #{remark}, #{createdBy})
+    </insert>
+
+    <select id="findSalesOrderIdByNo" resultType="java.lang.Long">
+        SELECT id FROM sal_order WHERE order_no = #{orderNo}
+    </select>
+
+    <insert id="insertSalesOrderItem">
+        INSERT INTO sal_order_item
+            (order_id, material_id, quantity, delivered_quantity, unit_price, amount, remark)
+        VALUES (#{orderId}, #{materialId}, #{quantity}, 0, #{unitPrice}, #{amount}, #{remark})
+    </insert>
+
+    <select id="orderForDelivery" resultType="java.util.LinkedHashMap">
+        SELECT id, customer_id AS customerId, status
+        FROM sal_order WHERE id = #{orderId}
+    </select>
+
+    <select id="outstandingDeliveryItems" resultType="java.util.LinkedHashMap">
+        SELECT id, material_id AS materialId,
+               (quantity - delivered_quantity) AS quantity, unit_price AS unitPrice
+        FROM sal_order_item
+        WHERE order_id = #{orderId} AND (quantity - delivered_quantity) &gt; 0
+        ORDER BY id
+    </select>
+
+    <insert id="insertDelivery">
+        INSERT INTO sal_delivery
+            (delivery_no, order_id, customer_id, delivery_date, warehouse_id,
+             status, remark, created_by)
+        VALUES (#{deliveryNo}, #{orderId}, #{customerId}, #{deliveryDate},
+                #{warehouseId}, 'DRAFT', #{remark}, #{createdBy})
+    </insert>
+
+    <select id="findDeliveryIdByNo" resultType="java.lang.Long">
+        SELECT id FROM sal_delivery WHERE delivery_no = #{deliveryNo}
+    </select>
+
+    <insert id="insertDeliveryItem">
+        INSERT INTO sal_delivery_item
+            (delivery_id, order_item_id, material_id, quantity, returned_quantity, unit_price)
+        VALUES (#{deliveryId}, #{orderItemId}, #{materialId}, #{quantity}, 0, #{unitPrice})
+    </insert>
+
+    <select id="lockedDelivery" resultType="java.util.LinkedHashMap">
+        SELECT id, delivery_no AS deliveryNo, order_id AS orderId,
+               warehouse_id AS warehouseId, status
+        FROM sal_delivery WHERE id = #{deliveryId} FOR UPDATE
+    </select>
+
+    <select id="deliveryItems" resultType="java.util.LinkedHashMap">
+        SELECT id, order_item_id AS orderItemId, material_id AS materialId,
+               quantity, unit_price AS unitPrice
+        FROM sal_delivery_item WHERE delivery_id = #{deliveryId} ORDER BY id
+    </select>
+
+    <update id="addDeliveredQuantity">
+        UPDATE sal_order_item
+        SET delivered_quantity = delivered_quantity + #{quantity}
+        WHERE id = #{orderItemId}
+    </update>
+
+    <update id="postDelivery">
+        UPDATE sal_delivery SET status = 'POSTED' WHERE id = #{deliveryId}
+    </update>
+
+    <select id="outstandingDeliveryItemCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM sal_order_item
+        WHERE order_id = #{orderId} AND delivered_quantity &lt; quantity
+    </select>
+
+    <update id="updateOrderStatus">
+        UPDATE sal_order SET status = #{status} WHERE id = #{orderId}
+    </update>
+
+    <select id="deliveryForReturn" resultType="java.util.LinkedHashMap">
+        SELECT id, customer_id AS customerId, status
+        FROM sal_delivery WHERE id = #{deliveryId}
+    </select>
+
+    <select id="outstandingReturnItems" resultType="java.util.LinkedHashMap">
+        SELECT id, material_id AS materialId,
+               (quantity - returned_quantity) AS quantity, unit_price AS unitPrice
+        FROM sal_delivery_item
+        WHERE delivery_id = #{deliveryId} AND (quantity - returned_quantity) &gt; 0
+        ORDER BY id
+    </select>
+
+    <insert id="insertReturn">
+        INSERT INTO sal_return
+            (return_no, delivery_id, customer_id, return_date, warehouse_id,
+             reason, status, created_by)
+        VALUES (#{returnNo}, #{deliveryId}, #{customerId}, #{returnDate},
+                #{warehouseId}, #{reason}, 'DRAFT', #{createdBy})
+    </insert>
+
+    <select id="findReturnIdByNo" resultType="java.lang.Long">
+        SELECT id FROM sal_return WHERE return_no = #{returnNo}
+    </select>
+
+    <insert id="insertReturnItem">
+        INSERT INTO sal_return_item
+            (return_id, delivery_item_id, material_id, quantity, unit_price)
+        VALUES (#{returnId}, #{deliveryItemId}, #{materialId}, #{quantity}, #{unitPrice})
+    </insert>
+
+    <select id="lockedReturn" resultType="java.util.LinkedHashMap">
+        SELECT id, return_no AS returnNo, warehouse_id AS warehouseId, status
+        FROM sal_return WHERE id = #{returnId} FOR UPDATE
+    </select>
+
+    <select id="returnItems" resultType="java.util.LinkedHashMap">
+        SELECT id, delivery_item_id AS deliveryItemId, material_id AS materialId,
+               quantity, unit_price AS unitPrice
+        FROM sal_return_item WHERE return_id = #{returnId} ORDER BY id
+    </select>
+
+    <update id="addReturnedQuantity">
+        UPDATE sal_delivery_item
+        SET returned_quantity = returned_quantity + #{quantity}
+        WHERE id = #{deliveryItemId}
+    </update>
+
+    <update id="postReturn">
+        UPDATE sal_return SET status = 'POSTED' WHERE id = #{returnId}
+    </update>
+
+    <select id="currentStockCost" resultType="java.math.BigDecimal">
+        SELECT unit_cost FROM inv_stock
+        WHERE material_id = #{materialId} AND warehouse_id = #{warehouseId}
+        ORDER BY quantity DESC LIMIT 1
+    </select>
+
+    <select id="materialStandardCost" resultType="java.math.BigDecimal">
+        SELECT standard_cost FROM erp_material WHERE id = #{materialId}
+    </select>
+
+    <select id="activeCustomerCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_customer WHERE id = #{id} AND deleted = 0 AND status = 1
+    </select>
+
+    <select id="activeMaterialCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_material WHERE id = #{id} AND deleted = 0 AND status = 1
+    </select>
+
+    <select id="activeWarehouseCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_warehouse WHERE id = #{id} AND deleted = 0 AND status = 1
+    </select>
+
+</mapper>

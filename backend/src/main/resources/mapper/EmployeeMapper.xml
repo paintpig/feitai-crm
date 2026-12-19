@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.EmployeeMapper">
+
+    <sql id="employeeView">
+        SELECT e.id,
+               e.employee_no AS employeeNo,
+               e.full_name AS fullName,
+               e.gender,
+               e.birth_date AS birthDate,
+               e.mobile,
+               e.email,
+               e.hire_date AS hireDate,
+               e.employment_status AS employmentStatus,
+               a.org_id AS orgId,
+               o.org_name AS orgName,
+               a.position_id AS positionId,
+               p.position_name AS positionName,
+               u.id AS userId,
+               u.username,
+               u.status AS accountStatus
+        FROM hr_employee e
+        LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
+            AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
+        LEFT JOIN sys_org_unit o ON o.id = a.org_id AND o.deleted = 0
+        LEFT JOIN sys_position p ON p.id = a.position_id AND p.deleted = 0
+        LEFT JOIN sys_user u ON u.employee_id = e.id AND u.deleted = 0
+    </sql>
+
+    <select id="listEmployees" resultType="java.util.LinkedHashMap">
+        <include refid="employeeView"/>
+        WHERE e.deleted = 0
+        <if test="keyword != null">
+            AND (e.employee_no LIKE #{keyword}
+                 OR e.full_name LIKE #{keyword}
+                 OR u.username LIKE #{keyword})
+        </if>
+        <if test="!all">
+            AND (
+                <trim prefixOverrides="OR">
+                    <if test="selfEmployeeId != null">
+                        OR e.id = #{selfEmployeeId}
+                    </if>
+                    <if test="orgIds != null and orgIds.size() > 0">
+                        OR a.org_id IN
+                        <foreach collection="orgIds" item="orgId" open="(" separator="," close=")">
+                            #{orgId}
+                        </foreach>
+                    </if>
+                </trim>
+            )
+        </if>
+        ORDER BY e.employee_no
+    </select>
+
+    <insert id="insertEmployee">
+        INSERT INTO hr_employee
+            (employee_no, full_name, gender, birth_date, mobile, email, hire_date, employment_status)
+        VALUES
+            (#{employeeNo}, #{fullName}, #{gender}, #{birthDate}, #{mobile}, #{email},
+             #{hireDate}, #{employmentStatus})
+    </insert>
+
+    <select id="findEmployeeIdByNumber" resultType="java.lang.Long">
+        SELECT id FROM hr_employee WHERE employee_no = #{employeeNo} AND deleted = 0
+    </select>
+
+    <insert id="insertUser">
+        INSERT INTO sys_user
+            (employee_id, username, password_hash, account_type, status, must_change_password)
+        VALUES
+            (#{employeeId}, #{username}, #{passwordHash}, 'EMPLOYEE', #{accountStatus}, 1)
+    </insert>
+
+    <update id="updateEmployee">
+        UPDATE hr_employee
+        SET employee_no = #{employeeNo},
+            full_name = #{fullName},
+            gender = #{gender},
+            birth_date = #{birthDate},
+            mobile = #{mobile},
+            email = #{email},
+            hire_date = #{hireDate},
+            employment_status = #{employmentStatus}
+        WHERE id = #{employeeId} AND deleted = 0
+    </update>
+
+    <update id="updatePrimaryAssignment">
+        UPDATE hr_employee_assignment
+        SET org_id = #{orgId},
+            position_id = #{positionId},
+            manager_employee_id = #{managerEmployeeId},
+            effective_from = COALESCE(effective_from, CURRENT_DATE),
+            status = 1
+        WHERE employee_id = #{employeeId}
+          AND primary_flag = 1
+          AND deleted = 0
+    </update>
+
+    <select id="findUserIds" resultType="java.lang.Long">
+        SELECT id FROM sys_user WHERE employee_id = #{employeeId} AND deleted = 0
+    </select>
+
+    <update id="updateUser">
+        UPDATE sys_user
+        SET username = COALESCE(NULLIF(#{username}, ''), username),
+            status = COALESCE(#{accountStatus}, status)
+        WHERE id = #{userId}
+    </update>
+
+    <update id="softDeleteEmployee">
+        UPDATE hr_employee
+        SET deleted = 1, employment_status = 'TERMINATED'
+        WHERE id = #{employeeId} AND deleted = 0
+    </update>
+
+    <update id="softDeleteAssignments">
+        UPDATE hr_employee_assignment
+        SET deleted = 1, status = 0
+        WHERE employee_id = #{employeeId}
+    </update>
+
+    <update id="softDeleteUser">
+        UPDATE sys_user
+        SET deleted = 1, status = 0
+        WHERE employee_id = #{employeeId}
+    </update>
+
+    <select id="findEmployee" resultType="java.util.LinkedHashMap">
+        <include refid="employeeView"/>
+        WHERE e.id = #{employeeId} AND e.deleted = 0
+    </select>
+
+    <select id="findScopes" resultType="java.util.LinkedHashMap">
+        SELECT ur.id,
+               ur.data_scope_type AS dataScopeType,
+               ur.grant_org_id AS grantOrgId
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1
+        WHERE ur.user_id = #{userId}
+          AND ur.status = 1
+          AND ur.deleted = 0
+          AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
+          AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
+    </select>
+
+    <select id="findOrgTreeIds" resultType="java.lang.Long">
+        SELECT child.id
+        FROM sys_org_unit grant_org
+        JOIN sys_org_unit child
+          ON child.tree_path LIKE CONCAT(grant_org.tree_path, '%')
+        WHERE grant_org.id = #{grantOrgId} AND child.deleted = 0
+    </select>
+
+    <select id="findCustomOrgIds" resultType="java.lang.Long">
+        SELECT org_id
+        FROM sys_user_role_data_org
+        WHERE user_role_id = #{grantId} AND deleted = 0
+    </select>
+
+    <insert id="insertAssignment">
+        INSERT INTO hr_employee_assignment
+            (employee_id, org_id, position_id, manager_employee_id,
+             primary_flag, effective_from, status)
+        VALUES
+            (#{employeeId}, #{orgId}, #{positionId}, #{managerEmployeeId},
+             1, CURRENT_DATE, 1)
+    </insert>
+
+    <select id="countOrganization" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM sys_org_unit WHERE id = #{orgId} AND deleted = 0
+    </select>
+
+    <select id="countPosition" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM sys_position WHERE id = #{positionId} AND deleted = 0
+    </select>
+
+    <select id="countEmployee" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM hr_employee WHERE id = #{employeeId} AND deleted = 0
+    </select>
+</mapper>

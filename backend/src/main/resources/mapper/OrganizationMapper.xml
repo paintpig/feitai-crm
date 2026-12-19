@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.OrganizationMapper">
+
+    <sql id="organizationView">
+        SELECT o.id,
+               o.parent_id AS parentId,
+               o.org_code AS orgCode,
+               o.org_name AS orgName,
+               o.org_type AS orgType,
+               o.tree_path AS treePath,
+               o.level_no AS levelNo,
+               o.leader_employee_id AS leaderEmployeeId,
+               o.sort_no AS sortNo,
+               o.status,
+               e.full_name AS leaderName
+        FROM sys_org_unit o
+        LEFT JOIN hr_employee e ON e.id = o.leader_employee_id
+    </sql>
+
+    <select id="list" resultType="java.util.LinkedHashMap">
+        <include refid="organizationView"/>
+        WHERE o.deleted = 0
+        ORDER BY o.level_no, o.sort_no, o.id
+    </select>
+
+    <select id="find" resultType="java.util.LinkedHashMap">
+        <include refid="organizationView"/>
+        WHERE o.id = #{id} AND o.deleted = 0
+    </select>
+
+    <insert id="insert">
+        INSERT INTO sys_org_unit
+            (parent_id, org_code, org_name, org_type, tree_path, level_no,
+             leader_employee_id, sort_no, status)
+        VALUES
+            (#{parentId}, #{orgCode}, #{orgName}, #{orgType}, '/', 1,
+             #{leaderEmployeeId,jdbcType=BIGINT}, #{sortNo}, #{status})
+    </insert>
+
+    <select id="findIdByCode" resultType="java.lang.Long">
+        SELECT id FROM sys_org_unit
+        WHERE org_code = #{orgCode} AND deleted = 0
+    </select>
+
+    <select id="findTreePath" resultType="java.lang.String">
+        SELECT tree_path FROM sys_org_unit
+        WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <select id="findPathAndLevel" resultType="java.util.LinkedHashMap">
+        SELECT tree_path AS treePath, level_no AS levelNo
+        FROM sys_org_unit
+        WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <update id="update">
+        UPDATE sys_org_unit
+        SET parent_id = #{parentId},
+            org_code = #{orgCode},
+            org_name = #{orgName},
+            org_type = #{orgType},
+            leader_employee_id = #{leaderEmployeeId,jdbcType=BIGINT},
+            sort_no = #{sortNo},
+            status = #{status}
+        WHERE id = #{id} AND deleted = 0
+    </update>
+
+    <update id="updateDescendantPaths">
+        UPDATE sys_org_unit
+        SET tree_path = CONCAT(#{newPath}, SUBSTRING(tree_path, CHAR_LENGTH(#{oldPath}) + 1)),
+            level_no = level_no + #{delta}
+        WHERE tree_path LIKE CONCAT(#{oldPath}, '%') AND id &lt;&gt; #{id}
+    </update>
+
+    <select id="countChildren" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM sys_org_unit WHERE parent_id = #{id} AND deleted = 0
+    </select>
+
+    <select id="countAssignments" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM hr_employee_assignment
+        WHERE org_id = #{id} AND status = 1 AND deleted = 0
+    </select>
+
+    <update id="softDelete">
+        UPDATE sys_org_unit SET deleted = 1 WHERE id = #{id}
+    </update>
+
+    <update id="updateSelfPath">
+        UPDATE sys_org_unit
+        SET tree_path = #{treePath}, level_no = #{levelNo}
+        WHERE id = #{id}
+    </update>
+
+    <select id="countParent" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM sys_org_unit WHERE id = #{parentId} AND deleted = 0
+    </select>
+</mapper>

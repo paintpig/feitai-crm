@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.RoleMapper">
+
+    <select id="list" resultType="java.util.LinkedHashMap">
+        SELECT r.id,
+               r.role_code AS roleCode,
+               r.role_name AS roleName,
+               r.built_in AS builtIn,
+               r.status,
+               r.remark,
+               (SELECT COUNT(*)
+                FROM sys_user_role ur
+                WHERE ur.role_id = r.id AND ur.status = 1 AND ur.deleted = 0) AS userCount
+        FROM sys_role r
+        WHERE r.deleted = 0
+        ORDER BY r.built_in DESC, r.id
+    </select>
+
+    <insert id="insert">
+        INSERT INTO sys_role (role_code, role_name, built_in, status, remark)
+        VALUES (#{roleCode}, #{roleName}, #{builtIn}, #{status}, #{remark})
+    </insert>
+
+    <update id="update">
+        UPDATE sys_role
+        SET role_code = #{roleCode},
+            role_name = #{roleName},
+            status = #{status},
+            remark = #{remark}
+        WHERE id = #{id} AND deleted = 0
+    </update>
+
+    <select id="countGrants" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM sys_user_role WHERE role_id = #{id} AND deleted = 0
+    </select>
+
+    <update id="softDelete">
+        UPDATE sys_role SET deleted = 1 WHERE id = #{id}
+    </update>
+
+    <select id="findPermissionIds" resultType="java.lang.Long">
+        SELECT permission_id
+        FROM sys_role_permission
+        WHERE role_id = #{roleId} AND deleted = 0
+    </select>
+
+    <delete id="deletePermissions">
+        DELETE FROM sys_role_permission WHERE role_id = #{roleId}
+    </delete>
+
+    <select id="countPermission" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM sys_permission WHERE id = #{permissionId} AND deleted = 0
+    </select>
+
+    <insert id="insertPermission">
+        INSERT INTO sys_role_permission (role_id, permission_id)
+        VALUES (#{roleId}, #{permissionId})
+    </insert>
+
+    <select id="findByCode" resultType="java.util.LinkedHashMap">
+        SELECT id,
+               role_code AS roleCode,
+               role_name AS roleName,
+               built_in AS builtIn,
+               status,
+               remark
+        FROM sys_role
+        WHERE role_code = #{roleCode} AND deleted = 0
+    </select>
+
+    <select id="find" resultType="java.util.LinkedHashMap">
+        SELECT id,
+               role_code AS roleCode,
+               role_name AS roleName,
+               built_in AS builtIn,
+               status,
+               remark
+        FROM sys_role
+        WHERE id = #{id} AND deleted = 0
+    </select>
+</mapper>

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.AccessMapper">
+
+    <select id="findLoginUser" resultType="java.util.LinkedHashMap">
+        SELECT id, password_hash AS passwordHash, status
+        FROM sys_user
+        WHERE username = #{username} AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="findCurrentUser" resultType="java.util.LinkedHashMap">
+        SELECT u.id,
+               u.employee_id AS employeeId,
+               u.username,
+               u.must_change_password AS mustChangePassword,
+               e.full_name AS fullName
+        FROM sys_user u
+        LEFT JOIN hr_employee e ON e.id = u.employee_id AND e.deleted = 0
+        WHERE u.id = #{userId} AND u.status = 1 AND u.deleted = 0
+    </select>
+
+    <select id="findRoleCodes" resultType="java.lang.String">
+        SELECT r.role_code
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1
+        WHERE ur.user_id = #{userId}
+          AND ur.status = 1
+          AND ur.deleted = 0
+          AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
+          AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
+    </select>
+
+    <select id="findPermissionCodes" resultType="java.lang.String">
+        SELECT DISTINCT p.permission_code
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1
+        JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0
+        JOIN sys_permission p ON p.id = rp.permission_id AND p.deleted = 0 AND p.status = 1
+        WHERE ur.user_id = #{userId}
+          AND ur.status = 1
+          AND ur.deleted = 0
+          AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
+          AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
+    </select>
+
+    <select id="findMenus" resultType="java.util.LinkedHashMap">
+        SELECT id, parent_id, permission_code, permission_name, permission_type,
+               route_path, component_path, icon, sort_no
+        FROM sys_permission
+        WHERE deleted = 0
+          AND status = 1
+          AND visible = 1
+          AND permission_type IN ('CATALOG', 'MENU')
+          AND permission_code IN
+          <foreach collection="permissions" item="permission" open="(" separator="," close=")">
+              #{permission}
+          </foreach>
+        ORDER BY sort_no, id
+    </select>
+</mapper>

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.PurchaseMapper">
+
+    <select id="requisitions" resultType="java.util.LinkedHashMap">
+        SELECT r.id, r.req_no AS reqNo, r.applicant_id AS applicantId,
+               COALESCE(e.full_name, u.username, '未指定') AS applicantName,
+               r.required_date AS requiredDate, r.status, r.remark,
+               r.created_at AS createdAt,
+               (SELECT COUNT(*) FROM pur_requisition_item i WHERE i.requisition_id = r.id) AS itemCount
+        FROM pur_requisition r
+        LEFT JOIN hr_employee e ON e.id = r.applicant_id
+        LEFT JOIN sys_user u ON u.employee_id = e.id AND u.deleted = 0
+        ORDER BY r.id DESC
+    </select>
+
+    <select id="orders" resultType="java.util.LinkedHashMap">
+        SELECT o.id, o.order_no AS orderNo, o.supplier_id AS supplierId,
+               s.supplier_name AS supplierName, o.order_date AS orderDate,
+               o.expected_date AS expectedDate, o.status, o.total_amount AS totalAmount,
+               o.remark, o.created_at AS createdAt,
+               (SELECT COUNT(*) FROM pur_order_item i WHERE i.order_id = o.id) AS itemCount,
+               (SELECT COALESCE(SUM(i.received_quantity), 0) FROM pur_order_item i
+                    WHERE i.order_id = o.id) AS receivedQuantity
+        FROM pur_order o JOIN erp_supplier s ON s.id = o.supplier_id
+        ORDER BY o.id DESC
+    </select>
+
+    <select id="receipts" resultType="java.util.LinkedHashMap">
+        SELECT r.id, r.receipt_no AS receiptNo, r.order_id AS orderId,
+               o.order_no AS orderNo, r.supplier_id AS supplierId,
+               s.supplier_name AS supplierName, r.receipt_date AS receiptDate,
+               r.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               r.status, r.remark, r.created_at AS createdAt,
+               (SELECT COUNT(*) FROM pur_receipt_item i WHERE i.receipt_id = r.id) AS itemCount
+        FROM pur_receipt r
+        JOIN pur_order o ON o.id = r.order_id
+        JOIN erp_supplier s ON s.id = r.supplier_id
+        JOIN erp_warehouse w ON w.id = r.warehouse_id
+        ORDER BY r.id DESC
+    </select>
+
+    <insert id="insertRequisition">
+        INSERT INTO pur_requisition
+            (req_no, applicant_id, required_date, status, remark, created_by)
+        VALUES (#{reqNo}, #{applicantId}, #{requiredDate}, 'SUBMITTED', #{remark}, #{createdBy})
+    </insert>
+
+    <select id="findRequisitionIdByNo" resultType="java.lang.Long">
+        SELECT id FROM pur_requisition WHERE req_no = #{reqNo}
+    </select>
+
+    <insert id="insertRequisitionItem">
+        INSERT INTO pur_requisition_item
+            (requisition_id, material_id, quantity, remark)
+        VALUES (#{requisitionId}, #{materialId}, #{quantity}, #{remark})
+    </insert>
+
+    <insert id="insertPurchaseOrder">
+        INSERT INTO pur_order
+            (order_no, supplier_id, order_date, expected_date, status, total_amount,
+             remark, created_by)
+        VALUES (#{orderNo}, #{supplierId}, #{orderDate}, #{expectedDate},
+                'APPROVED', #{totalAmount}, #{remark}, #{createdBy})
+    </insert>
+
+    <select id="findPurchaseOrderIdByNo" resultType="java.lang.Long">
+        SELECT id FROM pur_order WHERE order_no = #{orderNo}
+    </select>
+
+    <insert id="insertPurchaseOrderItem">
+        INSERT INTO pur_order_item
+            (order_id, material_id, quantity, received_quantity, unit_price, amount, remark)
+        VALUES (#{orderId}, #{materialId}, #{quantity}, 0, #{unitPrice}, #{amount}, #{remark})
+    </insert>
+
+    <select id="orderForReceipt" resultType="java.util.LinkedHashMap">
+        SELECT id, supplier_id AS supplierId, status
+        FROM pur_order WHERE id = #{orderId}
+    </select>
+
+    <select id="outstandingOrderItems" resultType="java.util.LinkedHashMap">
+        SELECT id, material_id AS materialId,
+               (quantity - received_quantity) AS quantity, unit_price AS unitPrice
+        FROM pur_order_item
+        WHERE order_id = #{orderId} AND (quantity - received_quantity) &gt; 0
+        ORDER BY id
+    </select>
+
+    <insert id="insertReceipt">
+        INSERT INTO pur_receipt
+            (receipt_no, order_id, supplier_id, receipt_date, warehouse_id, status,
+             remark, created_by)
+        VALUES (#{receiptNo}, #{orderId}, #{supplierId}, #{receiptDate}, #{warehouseId},
+                'DRAFT', #{remark}, #{createdBy})
+    </insert>
+
+    <select id="findReceiptIdByNo" resultType="java.lang.Long">
+        SELECT id FROM pur_receipt WHERE receipt_no = #{receiptNo}
+    </select>
+
+    <insert id="insertReceiptItem">
+        INSERT INTO pur_receipt_item
+            (receipt_id, order_item_id, material_id, quantity, unit_price)
+        VALUES (#{receiptId}, #{orderItemId}, #{materialId}, #{quantity}, #{unitPrice})
+    </insert>
+
+    <select id="lockedReceipt" resultType="java.util.LinkedHashMap">
+        SELECT id, receipt_no AS receiptNo, order_id AS orderId,
+               warehouse_id AS warehouseId, status
+        FROM pur_receipt WHERE id = #{receiptId} FOR UPDATE
+    </select>
+
+    <select id="receiptItems" resultType="java.util.LinkedHashMap">
+        SELECT id, order_item_id AS orderItemId, material_id AS materialId,
+               quantity, unit_price AS unitPrice, batch_no AS batchNo,
+               location_id AS locationId
+        FROM pur_receipt_item WHERE receipt_id = #{receiptId} ORDER BY id
+    </select>
+
+    <update id="addReceivedQuantity">
+        UPDATE pur_order_item
+        SET received_quantity = received_quantity + #{quantity}
+        WHERE id = #{orderItemId}
+    </update>
+
+    <update id="postReceipt">
+        UPDATE pur_receipt SET status = 'POSTED' WHERE id = #{receiptId}
+    </update>
+
+    <select id="outstandingReceiptItemCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM pur_order_item
+        WHERE order_id = #{orderId} AND received_quantity &lt; quantity
+    </select>
+
+    <update id="updateOrderStatus">
+        UPDATE pur_order SET status = #{status} WHERE id = #{orderId}
+    </update>
+
+    <select id="activeSupplierCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_supplier WHERE id = #{id} AND deleted = 0 AND status = 1
+    </select>
+
+    <select id="activeMaterialCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_material WHERE id = #{id} AND deleted = 0 AND status = 1
+    </select>
+
+    <select id="activeWarehouseCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_warehouse WHERE id = #{id} AND deleted = 0 AND status = 1
+    </select>
+
+</mapper>

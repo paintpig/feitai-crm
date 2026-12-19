@@ -3,9 +3,9 @@ package com.feitai.crm.config;
 import java.math.BigDecimal;
 import java.util.List;
 
+import com.feitai.crm.mapper.DataInitializerMapper;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,11 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class DataInitializer implements ApplicationRunner {
 
-    private final JdbcTemplate jdbc;
+    private final DataInitializerMapper initializerMapper;
     private final PasswordEncoder passwordEncoder;
 
-    public DataInitializer(JdbcTemplate jdbc, PasswordEncoder passwordEncoder) {
-        this.jdbc = jdbc;
+    public DataInitializer(DataInitializerMapper initializerMapper, PasswordEncoder passwordEncoder) {
+        this.initializerMapper = initializerMapper;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -25,7 +25,7 @@ public class DataInitializer implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments args) {
         ensureOrganization("FEITAI", "南通飞泰科技", "COMPANY", 0L);
-        long companyId = idOf("SELECT id FROM sys_org_unit WHERE org_code = 'FEITAI' AND deleted = 0");
+        long companyId = required(initializerMapper.findOrganizationId("FEITAI"));
         ensureOrganization("ADMIN", "综合管理部", "DEPARTMENT", companyId);
         ensureOrganization("PROD", "生产部", "DEPARTMENT", companyId);
         ensureOrganization("PUR", "采购部", "DEPARTMENT", companyId);
@@ -76,115 +76,57 @@ public class DataInitializer implements ApplicationRunner {
                 null,
                 151);
 
-        jdbc.update(
-                "UPDATE sys_role_permission SET deleted = 1 WHERE permission_id IN " +
-                        "(SELECT id FROM sys_permission WHERE permission_code = 'erp:catalog')");
-        jdbc.update("UPDATE sys_permission SET deleted = 1 WHERE permission_code = 'erp:catalog'");
+        initializerMapper.disableLegacyCatalogGrants();
+        initializerMapper.disableLegacyCatalog();
 
         ensureRole("SUPER_ADMIN", "超级管理员", "系统内置最高权限角色");
         ensureRole("HR_ADMIN", "人事管理员", "维护员工、组织和岗位");
         ensureRole("DEPT_MANAGER", "部门负责人", "查看并维护本部门员工");
         ensureRole("EMPLOYEE", "普通员工", "查看本人信息");
 
-        long adminRoleId = idOf("SELECT id FROM sys_role WHERE role_code = 'SUPER_ADMIN' AND deleted = 0");
-        jdbc.update(
-                "INSERT INTO sys_role_permission (role_id, permission_id) " +
-                        "SELECT ?, id FROM sys_permission WHERE deleted = 0 AND status = 1 " +
-                        "ON DUPLICATE KEY UPDATE deleted = 0",
-                adminRoleId);
+        long adminRoleId = required(initializerMapper.findRoleId("SUPER_ADMIN"));
+        initializerMapper.grantAllPermissions(adminRoleId);
 
-        long adminPositionId = idOf("SELECT id FROM sys_position WHERE position_code = 'ADMIN' AND deleted = 0");
-        long adminOrgId = idOf("SELECT id FROM sys_org_unit WHERE org_code = 'ADMIN' AND deleted = 0");
+        long adminPositionId = required(initializerMapper.findPositionId("ADMIN"));
+        long adminOrgId = required(initializerMapper.findOrganizationId("ADMIN"));
         long adminEmployeeId = ensureAdminEmployee(adminOrgId, adminPositionId);
         long adminUserId = ensureAdminUser(adminEmployeeId);
 
-        Integer grants = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM sys_user_role WHERE user_id = ? AND role_id = ? AND deleted = 0",
-                Integer.class,
-                adminUserId,
-                adminRoleId);
+        Integer grants = initializerMapper.countGrant(adminUserId, adminRoleId);
         if (grants == null || grants == 0) {
-            jdbc.update(
-                    "INSERT INTO sys_user_role " +
-                            "(user_id, role_id, grant_org_id, data_scope_type, status) " +
-                            "VALUES (?, ?, ?, 'ALL', 1)",
-                    adminUserId,
-                    adminRoleId,
-                    companyId);
+            initializerMapper.insertGrant(adminUserId, adminRoleId, companyId);
         }
 
         ensureSampleErpData(adminUserId);
     }
 
     private void ensureOrganization(String code, String name, String type, Long parentId) {
-        List<Long> existingIds = jdbc.queryForList(
-                "SELECT id FROM sys_org_unit WHERE org_code = ? AND deleted = 0",
-                Long.class,
-                code);
+        List<Long> existingIds = initializerMapper.findOrganizationIds(code);
         if (!existingIds.isEmpty()) {
-            jdbc.update(
-                    "UPDATE sys_org_unit SET org_name = ?, org_type = ? WHERE id = ?",
-                    name,
-                    type,
-                    existingIds.get(0));
+            initializerMapper.updateOrganization(existingIds.get(0), name, type);
             return;
         }
-        jdbc.update(
-                "INSERT INTO sys_org_unit " +
-                        "(parent_id, org_code, org_name, org_type, tree_path, level_no, sort_no, status) " +
-                        "VALUES (?, ?, ?, ?, '/', 1, 0, 1)",
-                parentId,
-                code,
-                name,
-                type);
-        Long id = idOf("SELECT id FROM sys_org_unit WHERE org_code = '" + code + "' AND deleted = 0");
-        int level = parentId == 0 ? 1 : jdbc.queryForObject(
-                "SELECT level_no + 1 FROM sys_org_unit WHERE id = ?", Integer.class, parentId);
-        String prefix = parentId == 0 ? "/" : jdbc.queryForObject(
-                "SELECT tree_path FROM sys_org_unit WHERE id = ?", String.class, parentId);
-        jdbc.update(
-                "UPDATE sys_org_unit SET tree_path = ?, level_no = ? WHERE id = ?",
-                prefix + id + "/",
-                level,
-                id);
+        initializerMapper.insertOrganization(parentId, code, name, type);
+        Long id = required(initializerMapper.findOrganizationId(code));
+        int level = parentId == 0 ? 1 : initializerMapper.findOrganizationNextLevel(parentId);
+        String prefix = parentId == 0 ? "/" : initializerMapper.findOrganizationPath(parentId);
+        initializerMapper.updateOrganizationPath(id, prefix + id + "/", level);
     }
 
     private void ensurePosition(String code, String name, String level) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM sys_position WHERE position_code = ? AND deleted = 0",
-                Integer.class,
-                code);
+        Integer count = initializerMapper.countPosition(code);
         if (count != null && count == 0) {
-            jdbc.update(
-                    "INSERT INTO sys_position (position_code, position_name, job_level, sort_no, status) " +
-                            "VALUES (?, ?, ?, 0, 1)",
-                    code,
-                    name,
-                    level);
+            initializerMapper.insertPosition(code, name, level);
         }
     }
 
     private void ensurePermission(
             String code, String name, String type, String routePath, int sort) {
-        jdbc.update(
-                "INSERT INTO sys_permission " +
-                        "(parent_id, permission_code, permission_name, permission_type, route_path, sort_no, visible, status) " +
-                        "VALUES (0, ?, ?, ?, ?, ?, 1, 1) " +
-                        "ON DUPLICATE KEY UPDATE parent_id = 0, permission_name = VALUES(permission_name), " +
-                        "permission_type = VALUES(permission_type), route_path = VALUES(route_path), " +
-                        "sort_no = VALUES(sort_no), visible = 1, status = 1, deleted = 0",
-                code,
-                name,
-                type,
-                routePath,
-                sort);
+        initializerMapper.upsertPermission(code, name, type, routePath, sort);
     }
 
     private long permissionId(String code) {
-        return jdbc.queryForObject(
-                "SELECT id FROM sys_permission WHERE permission_code = ? AND deleted = 0",
-                Long.class,
-                code);
+        return required(initializerMapper.findPermissionId(code));
     }
 
     private void ensureChildPermission(
@@ -194,92 +136,48 @@ public class DataInitializer implements ApplicationRunner {
             String type,
             String routePath,
             int sort) {
-        jdbc.update(
-                "INSERT INTO sys_permission " +
-                        "(parent_id, permission_code, permission_name, permission_type, route_path, " +
-                        "sort_no, visible, status) VALUES (?, ?, ?, ?, ?, ?, 1, 1) " +
-                        "ON DUPLICATE KEY UPDATE parent_id = VALUES(parent_id), " +
-                        "permission_name = VALUES(permission_name), permission_type = VALUES(permission_type), " +
-                        "route_path = VALUES(route_path), sort_no = VALUES(sort_no), deleted = 0, status = 1",
-                parentId,
-                code,
-                name,
-                type,
-                routePath,
-                sort);
+        initializerMapper.upsertChildPermission(parentId, code, name, type, routePath, sort);
     }
 
     private void ensureRole(String code, String name, String remark) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM sys_role WHERE role_code = ? AND deleted = 0",
-                Integer.class,
-                code);
+        Integer count = initializerMapper.countRole(code);
         if (count != null && count == 0) {
-            jdbc.update(
-                    "INSERT INTO sys_role (role_code, role_name, built_in, status, remark) " +
-                            "VALUES (?, ?, 1, 1, ?)",
-                    code,
-                    name,
-                    remark);
+            initializerMapper.insertRole(code, name, remark);
         }
     }
 
     private long ensureAdminEmployee(long orgId, long positionId) {
-        List<Long> ids = jdbc.queryForList(
-                "SELECT id FROM hr_employee WHERE employee_no = 'ADMIN001' AND deleted = 0",
-                Long.class);
+        List<Long> ids = initializerMapper.findAdminEmployees();
         long employeeId;
         if (ids.isEmpty()) {
-            jdbc.update(
-                    "INSERT INTO hr_employee " +
-                            "(employee_no, full_name, gender, hire_date, employment_status) " +
-                            "VALUES ('ADMIN001', '系统管理员', 'U', CURRENT_DATE, 'ACTIVE')");
-            employeeId = idOf("SELECT id FROM hr_employee WHERE employee_no = 'ADMIN001' AND deleted = 0");
+            initializerMapper.insertAdminEmployee();
+            employeeId = required(initializerMapper.findAdminEmployeeId());
         } else {
             employeeId = ids.get(0);
         }
-        Integer assignmentCount = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM hr_employee_assignment WHERE employee_id = ? AND primary_flag = 1 AND deleted = 0",
-                Integer.class,
-                employeeId);
+        Integer assignmentCount = initializerMapper.countEmployeeAssignment(employeeId);
         if (assignmentCount == null || assignmentCount == 0) {
-            jdbc.update(
-                    "INSERT INTO hr_employee_assignment " +
-                            "(employee_id, org_id, position_id, primary_flag, effective_from, status) " +
-                            "VALUES (?, ?, ?, 1, CURRENT_DATE, 1)",
-                    employeeId,
-                    orgId,
-                    positionId);
+            initializerMapper.insertEmployeeAssignment(employeeId, orgId, positionId);
         }
         return employeeId;
     }
 
     private long ensureAdminUser(long employeeId) {
-        List<Long> ids = jdbc.queryForList(
-                "SELECT id FROM sys_user WHERE username = 'admin' AND deleted = 0",
-                Long.class);
+        List<Long> ids = initializerMapper.findAdminUsers();
         if (!ids.isEmpty()) {
             return ids.get(0);
         }
-        jdbc.update(
-                "INSERT INTO sys_user " +
-                        "(employee_id, username, password_hash, account_type, status, must_change_password) " +
-                        "VALUES (?, 'admin', ?, 'EMPLOYEE', 1, 1)",
-                employeeId,
-                passwordEncoder.encode("Admin@123456"));
-        return idOf("SELECT id FROM sys_user WHERE username = 'admin' AND deleted = 0");
+        initializerMapper.insertAdminUser(employeeId, passwordEncoder.encode("Admin@123456"));
+        return required(initializerMapper.findAdminUserId());
     }
 
     private void ensureSampleErpData(long adminUserId) {
         ensureCategory("RAW_MATERIAL", "原材料", 1);
         ensureCategory("AUXILIARY", "辅料", 1);
         ensureCategory("FINISHED_GOODS", "成品", 1);
-        long rawCategoryId = idOf(
-                "SELECT id FROM erp_material_category WHERE category_code = 'RAW_MATERIAL'");
-        long auxiliaryCategoryId = idOf(
-                "SELECT id FROM erp_material_category WHERE category_code = 'AUXILIARY'");
-        long finishedCategoryId = idOf(
-                "SELECT id FROM erp_material_category WHERE category_code = 'FINISHED_GOODS'");
+        long rawCategoryId = required(initializerMapper.findCategoryId("RAW_MATERIAL"));
+        long auxiliaryCategoryId = required(initializerMapper.findCategoryId("AUXILIARY"));
+        long finishedCategoryId = required(initializerMapper.findCategoryId("FINISHED_GOODS"));
 
         ensureMaterial("FT-RM-001", "阳极箔", "高压化成箔 450V", rawCategoryId, "RAW", "M",
                 new BigDecimal("0.55"), BigDecimal.ZERO, new BigDecimal("10000"));
@@ -298,27 +196,18 @@ public class DataInitializer implements ApplicationRunner {
         ensureCustomer("CUS-FT-001", "上海联电设备有限公司", "李经理", "13900000001");
         ensureWarehouse("WH-FT-001", "飞泰主仓", "王仓管");
 
-        long productId = idOf("SELECT id FROM erp_material WHERE material_code = 'FT-FG-001' AND deleted = 0");
+        long productId = required(initializerMapper.findMaterialId("FT-FG-001"));
         ensureBom(productId);
-        long warehouseId = idOf(
-                "SELECT id FROM erp_warehouse WHERE warehouse_code = 'WH-FT-001' AND deleted = 0");
+        long warehouseId = required(initializerMapper.findWarehouseId("WH-FT-001"));
         ensureLocation(warehouseId, "A-01-01", "原料库位 A-01-01");
         ensureOpeningStock(adminUserId, warehouseId);
         ensureEquipmentSampleData(adminUserId, warehouseId);
     }
 
     private void ensureCategory(String code, String name, int level) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM erp_material_category WHERE category_code = ?",
-                Integer.class,
-                code);
+        Integer count = initializerMapper.countCategory(code);
         if (count == null || count == 0) {
-            jdbc.update(
-                    "INSERT INTO erp_material_category " +
-                            "(parent_id, category_code, category_name, level_no, status) VALUES (0, ?, ?, ?, 1)",
-                    code,
-                    name,
-                    level);
+            initializerMapper.insertCategory(code, name, level);
         }
     }
 
@@ -332,105 +221,48 @@ public class DataInitializer implements ApplicationRunner {
             BigDecimal cost,
             BigDecimal salePrice,
             BigDecimal safetyStock) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM erp_material WHERE material_code = ? AND deleted = 0",
-                Integer.class,
-                code);
+        Integer count = initializerMapper.countMaterial(code);
         if (count == null || count == 0) {
-            jdbc.update(
-                    "INSERT INTO erp_material " +
-                            "(material_code, material_name, specification, category_id, material_type, unit_code, " +
-                            "standard_cost, sale_price, safety_stock, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-                    code,
-                    name,
-                    specification,
-                    categoryId,
-                    type,
-                    unit,
-                    cost,
-                    salePrice,
-                    safetyStock);
+            initializerMapper.insertMaterial(
+                    code, name, specification, categoryId, type, unit, cost, salePrice, safetyStock);
         }
     }
 
     private void ensureSupplier(String code, String name, String contact, String mobile) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM erp_supplier WHERE supplier_code = ? AND deleted = 0",
-                Integer.class,
-                code);
+        Integer count = initializerMapper.countSupplier(code);
         if (count == null || count == 0) {
-            jdbc.update(
-                    "INSERT INTO erp_supplier " +
-                            "(supplier_code, supplier_name, contact_name, mobile, status) VALUES (?, ?, ?, ?, 1)",
-                    code,
-                    name,
-                    contact,
-                    mobile);
+            initializerMapper.insertSupplier(code, name, contact, mobile);
         }
     }
 
     private void ensureCustomer(String code, String name, String contact, String mobile) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM erp_customer WHERE customer_code = ? AND deleted = 0",
-                Integer.class,
-                code);
+        Integer count = initializerMapper.countCustomer(code);
         if (count == null || count == 0) {
-            jdbc.update(
-                    "INSERT INTO erp_customer " +
-                            "(customer_code, customer_name, contact_name, mobile, credit_limit, status) " +
-                            "VALUES (?, ?, ?, ?, 500000, 1)",
-                    code,
-                    name,
-                    contact,
-                    mobile);
+            initializerMapper.insertCustomer(code, name, contact, mobile);
         }
     }
 
     private void ensureWarehouse(String code, String name, String manager) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM erp_warehouse WHERE warehouse_code = ? AND deleted = 0",
-                Integer.class,
-                code);
+        Integer count = initializerMapper.countWarehouse(code);
         if (count == null || count == 0) {
-            jdbc.update(
-                    "INSERT INTO erp_warehouse " +
-                            "(warehouse_code, warehouse_name, manager_name, status) VALUES (?, ?, ?, 1)",
-                    code,
-                    name,
-                    manager);
+            initializerMapper.insertWarehouse(code, name, manager);
         }
     }
 
     private void ensureLocation(long warehouseId, String code, String name) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM erp_location WHERE warehouse_id = ? AND location_code = ?",
-                Integer.class,
-                warehouseId,
-                code);
+        Integer count = initializerMapper.countLocation(warehouseId, code);
         if (count == null || count == 0) {
-            jdbc.update(
-                    "INSERT INTO erp_location " +
-                            "(warehouse_id, location_code, location_name, status) VALUES (?, ?, ?, 1)",
-                    warehouseId,
-                    code,
-                    name);
+            initializerMapper.insertLocation(warehouseId, code, name);
         }
     }
 
     private void ensureBom(long productId) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM erp_bom WHERE bom_code = 'BOM-FT-FG-001-V1' AND deleted = 0",
-                Integer.class);
+        Integer count = initializerMapper.countBom();
         if (count != null && count > 0) {
             return;
         }
-        jdbc.update(
-                "INSERT INTO erp_bom " +
-                        "(bom_code, product_id, version_no, status, effective_date, remark) " +
-                        "VALUES ('BOM-FT-FG-001-V1', ?, 'V1.0', 'ACTIVE', CURRENT_DATE, " +
-                        "'南通飞泰 450V/220uF 标准BOM')",
-                productId);
-        long bomId = idOf("SELECT id FROM erp_bom WHERE bom_code = 'BOM-FT-FG-001-V1' AND deleted = 0");
+        initializerMapper.insertBom(productId);
+        long bomId = required(initializerMapper.findBomId());
         Object[][] items = {
                 {"FT-RM-001", new BigDecimal("0.8"), new BigDecimal("2.0")},
                 {"FT-RM-002", new BigDecimal("0.6"), new BigDecimal("2.0")},
@@ -440,17 +272,9 @@ public class DataInitializer implements ApplicationRunner {
         };
         int sort = 1;
         for (Object[] item : items) {
-            long materialId = idOf(
-                    "SELECT id FROM erp_material WHERE material_code = ? AND deleted = 0",
-                    item[0]);
-            jdbc.update(
-                    "INSERT INTO erp_bom_item " +
-                            "(bom_id, material_id, quantity, loss_rate, sort_no) VALUES (?, ?, ?, ?, ?)",
-                    bomId,
-                    materialId,
-                    item[1],
-                    item[2],
-                    sort++);
+            long materialId = required(initializerMapper.findMaterialId((String) item[0]));
+            initializerMapper.insertBomItem(
+                    bomId, materialId, (BigDecimal) item[1], (BigDecimal) item[2], sort++);
         }
     }
 
@@ -464,48 +288,21 @@ public class DataInitializer implements ApplicationRunner {
                 {"FT-FG-001", new BigDecimal("100")},
         };
         for (Object[] stock : stocks) {
-            long materialId = idOf(
-                    "SELECT id FROM erp_material WHERE material_code = ? AND deleted = 0",
-                    stock[0]);
-            Integer existing = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM inv_stock WHERE material_id = ? AND warehouse_id = ? " +
-                            "AND location_id = 0 AND batch_no = ''",
-                    Integer.class,
-                    materialId,
-                    warehouseId);
+            long materialId = required(initializerMapper.findMaterialId((String) stock[0]));
+            Integer existing = initializerMapper.countOpeningStock(materialId, warehouseId);
             if (existing != null && existing > 0) {
                 continue;
             }
             BigDecimal quantity = (BigDecimal) stock[1];
-            BigDecimal cost = jdbc.queryForObject(
-                    "SELECT standard_cost FROM erp_material WHERE id = ?",
-                    BigDecimal.class,
-                    materialId);
-            jdbc.update(
-                    "INSERT INTO inv_stock " +
-                            "(material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity, unit_cost) " +
-                            "VALUES (?, ?, 0, '', ?, 0, ?)",
-                    materialId,
-                    warehouseId,
-                    quantity,
-                    cost);
-            jdbc.update(
-                    "INSERT INTO inv_stock_log " +
-                            "(biz_type, biz_no, biz_id, material_id, warehouse_id, location_id, batch_no, " +
-                            "quantity_change, balance_after, unit_cost, remark, created_by) " +
-                            "VALUES ('OPENING', 'OPENING-20261211', 0, ?, ?, 0, '', ?, ?, ?, '系统期初库存', ?)",
-                    materialId,
-                    warehouseId,
-                    quantity,
-                    quantity,
-                    cost,
-                    adminUserId);
+            BigDecimal cost = initializerMapper.findStandardCost(materialId);
+            initializerMapper.insertOpeningStock(materialId, warehouseId, quantity, cost);
+            initializerMapper.insertOpeningStockLog(
+                    materialId, warehouseId, quantity, cost, adminUserId);
         }
     }
 
     private void ensureEquipmentSampleData(long adminUserId, long warehouseId) {
-        long productionOrgId = idOf(
-                "SELECT id FROM sys_org_unit WHERE org_code = 'PROD' AND deleted = 0");
+        long productionOrgId = required(initializerMapper.findOrganizationId("PROD"));
         long workshopId = ensureWorkshop("WS-01", "电容器制造一车间", productionOrgId);
         long windingLineId = ensureProductionLine("L-DJ-01", "钉卷生产线", workshopId);
         long soakingLineId = ensureProductionLine("L-HJ-01", "含浸生产线", workshopId);
@@ -539,9 +336,7 @@ public class DataInitializer implements ApplicationRunner {
                 60,
                 "李机修");
 
-        long locationId = idOf(
-                "SELECT id FROM erp_location WHERE warehouse_id = ? AND location_code = 'A-01-01'",
-                warehouseId);
+        long locationId = required(initializerMapper.findLocationId(warehouseId, "A-01-01"));
         ensureSparePart(
                 adminUserId,
                 warehouseId,
@@ -581,37 +376,21 @@ public class DataInitializer implements ApplicationRunner {
     }
 
     private long ensureWorkshop(String code, String name, long orgId) {
-        List<Long> ids = jdbc.queryForList(
-                "SELECT id FROM erp_workshop WHERE workshop_code = ?",
-                Long.class,
-                code);
+        List<Long> ids = initializerMapper.findWorkshopIds(code);
         if (!ids.isEmpty()) {
             return ids.get(0);
         }
-        jdbc.update(
-                "INSERT INTO erp_workshop (workshop_code, workshop_name, org_id, status) " +
-                        "VALUES (?, ?, ?, 1)",
-                code,
-                name,
-                orgId);
-        return idOf("SELECT id FROM erp_workshop WHERE workshop_code = ?", code);
+        initializerMapper.insertWorkshop(code, name, orgId);
+        return required(initializerMapper.findWorkshopId(code));
     }
 
     private long ensureProductionLine(String code, String name, long workshopId) {
-        List<Long> ids = jdbc.queryForList(
-                "SELECT id FROM erp_production_line WHERE line_code = ?",
-                Long.class,
-                code);
+        List<Long> ids = initializerMapper.findProductionLineIds(code);
         if (!ids.isEmpty()) {
             return ids.get(0);
         }
-        jdbc.update(
-                "INSERT INTO erp_production_line (line_code, line_name, workshop_id, status) " +
-                        "VALUES (?, ?, ?, 1)",
-                code,
-                name,
-                workshopId);
-        return idOf("SELECT id FROM erp_production_line WHERE line_code = ?", code);
+        initializerMapper.insertProductionLine(code, name, workshopId);
+        return required(initializerMapper.findProductionLineId(code));
     }
 
     private void ensureEquipment(
@@ -623,26 +402,12 @@ public class DataInitializer implements ApplicationRunner {
             long lineId,
             int cycleDays,
             String manager) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM erp_equipment WHERE equipment_code = ?",
-                Integer.class,
-                code);
+        Integer count = initializerMapper.countEquipment(code);
         if (count != null && count > 0) {
             return;
         }
-        jdbc.update(
-                "INSERT INTO erp_equipment " +
-                        "(equipment_code, equipment_name, equipment_type, specification, " +
-                        "maintenance_cycle_days, last_maintenance_date, manager_name, workshop_id, line_id, status) " +
-                        "VALUES (?, ?, ?, ?, ?, DATE_SUB(CURRENT_DATE, INTERVAL 10 DAY), ?, ?, ?, 1)",
-                code,
-                name,
-                type,
-                specification,
-                cycleDays,
-                manager,
-                workshopId,
-                lineId);
+        initializerMapper.insertEquipment(
+                code, name, type, specification, cycleDays, manager, workshopId, lineId);
     }
 
     private void ensureSparePart(
@@ -657,77 +422,25 @@ public class DataInitializer implements ApplicationRunner {
             BigDecimal cost,
             BigDecimal safetyStock,
             BigDecimal openingQuantity) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM eq_spare_part WHERE part_code = ? AND deleted = 0",
-                Integer.class,
-                code);
+        Integer count = initializerMapper.countSparePart(code);
         if (count != null && count > 0) {
             return;
         }
-        Long categoryId = jdbc.queryForObject(
-                "SELECT id FROM erp_material_category WHERE category_code = 'SPARE_PARTS'",
-                Long.class);
-        jdbc.update(
-                "INSERT INTO erp_material " +
-                        "(material_code, material_name, specification, category_id, material_type, " +
-                        "unit_code, standard_cost, sale_price, safety_stock, status) " +
-                        "VALUES (?, ?, ?, ?, 'AUXILIARY', ?, ?, 0, ?, 1)",
-                code,
-                name,
-                specification,
-                categoryId,
-                unit,
-                cost,
-                safetyStock);
-        long materialId = idOf(
-                "SELECT id FROM erp_material WHERE material_code = ? AND deleted = 0",
-                code);
-        jdbc.update(
-                "INSERT INTO eq_spare_part " +
-                        "(part_code, part_name, material_id, spare_type, equipment_type, status) " +
-                        "VALUES (?, ?, ?, 'MECHANICAL', ?, 1)",
-                code,
-                name,
-                materialId,
-                equipmentType);
-        jdbc.update(
-                "INSERT INTO inv_stock " +
-                        "(material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity, " +
-                        "unit_cost, received_at) VALUES (?, ?, ?, 'SPARE', ?, 0, ?, CURRENT_TIMESTAMP(3))",
-                materialId,
-                warehouseId,
-                locationId,
-                openingQuantity,
-                cost);
-        jdbc.update(
-                "INSERT INTO inv_stock_log " +
-                        "(biz_type, biz_no, biz_id, material_id, warehouse_id, location_id, batch_no, " +
-                        "quantity_change, balance_after, unit_cost, remark, created_by) " +
-                        "VALUES ('SPARE_OPENING', 'SPARE-OPENING-20261219', 0, ?, ?, ?, 'SPARE', ?, ?, ?, " +
-                        "'设备备件期初库存', ?)",
-                materialId,
-                warehouseId,
-                locationId,
-                openingQuantity,
-                openingQuantity,
-                cost,
-                adminUserId);
+        Long categoryId = required(initializerMapper.findCategoryId("SPARE_PARTS"));
+        initializerMapper.insertMaterial(
+                code, name, specification, categoryId, "AUXILIARY", unit, cost, BigDecimal.ZERO, safetyStock);
+        long materialId = required(initializerMapper.findMaterialId(code));
+        initializerMapper.insertSparePart(code, name, materialId, equipmentType);
+        initializerMapper.insertSpareStock(materialId, warehouseId, locationId, openingQuantity, cost);
+        initializerMapper.insertSpareStockLog(
+                materialId, warehouseId, locationId, openingQuantity, cost, adminUserId);
     }
 
-    private long idOf(String sql) {
-        Long id = jdbc.queryForObject(sql, Long.class);
-        if (id == null) {
+    private long required(Number value) {
+        if (value == null) {
             throw new IllegalStateException("初始化数据失败");
         }
-        return id;
-    }
-
-    private long idOf(String sql, Object value) {
-        Long id = jdbc.queryForObject(sql, Long.class, value);
-        if (id == null) {
-            throw new IllegalStateException("初始化数据失败");
-        }
-        return id;
+        return value.longValue();
     }
 }
 

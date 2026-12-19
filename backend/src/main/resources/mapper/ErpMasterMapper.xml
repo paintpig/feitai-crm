@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.ErpMasterMapper">
+
+    <select id="units" resultType="java.util.LinkedHashMap">
+        SELECT unit_code AS unitCode, unit_name AS unitName, decimal_scale AS decimalScale
+        FROM erp_unit WHERE status = 1 ORDER BY id
+    </select>
+
+    <select id="categories" resultType="java.util.LinkedHashMap">
+        SELECT id, parent_id AS parentId, category_code AS categoryCode,
+               category_name AS categoryName, level_no AS levelNo
+        FROM erp_material_category WHERE status = 1 ORDER BY category_code
+    </select>
+
+    <select id="materials" resultType="java.util.LinkedHashMap">
+        SELECT m.id, m.material_code AS materialCode, m.material_name AS materialName,
+               m.specification, m.category_id AS categoryId, c.category_name AS categoryName,
+               m.material_type AS materialType, m.unit_code AS unitCode,
+               m.standard_cost AS standardCost, m.sale_price AS salePrice,
+               m.safety_stock AS safetyStock, m.status, m.remark
+        FROM erp_material m LEFT JOIN erp_material_category c ON c.id = m.category_id
+        WHERE m.deleted = 0 ORDER BY m.material_code
+    </select>
+
+    <insert id="insertMaterial">
+        INSERT INTO erp_material
+            (material_code, material_name, specification, category_id, material_type, unit_code,
+             standard_cost, sale_price, safety_stock, status, remark)
+        VALUES (#{materialCode}, #{materialName}, #{specification}, #{categoryId}, #{materialType},
+                #{unitCode}, #{standardCost}, #{salePrice}, #{safetyStock}, #{status}, #{remark})
+    </insert>
+
+    <update id="updateMaterial">
+        UPDATE erp_material SET material_code = #{materialCode}, material_name = #{materialName},
+            specification = #{specification}, category_id = #{categoryId},
+            material_type = #{materialType}, unit_code = #{unitCode},
+            standard_cost = #{standardCost}, sale_price = #{salePrice},
+            safety_stock = #{safetyStock}, status = #{status}, remark = #{remark}
+        WHERE id = #{id}
+    </update>
+
+    <select id="findMaterialIdByCode" resultType="java.lang.Long">
+        SELECT id FROM erp_material WHERE material_code = #{materialCode} AND deleted = 0
+    </select>
+
+    <select id="findMaterialId" resultType="java.lang.Long">
+        SELECT id FROM erp_material WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <select id="materialUsageCount" resultType="java.lang.Integer">
+        SELECT (SELECT COUNT(*) FROM erp_bom_item WHERE material_id = #{id}) +
+               (SELECT COUNT(*) FROM inv_stock WHERE material_id = #{id} AND quantity &lt;&gt; 0)
+    </select>
+
+    <update id="deleteMaterial">
+        UPDATE erp_material SET deleted = 1, status = 0 WHERE id = #{id}
+    </update>
+
+    <select id="suppliers" resultType="java.util.LinkedHashMap">
+        SELECT id, supplier_code AS supplierCode, supplier_name AS supplierName,
+               contact_name AS contactName, mobile, email, address, status, remark
+        FROM erp_supplier WHERE deleted = 0 ORDER BY supplier_code
+    </select>
+
+    <insert id="insertSupplier">
+        INSERT INTO erp_supplier
+            (supplier_code, supplier_name, contact_name, mobile, email, address, status, remark)
+        VALUES (#{supplierCode}, #{supplierName}, #{contactName}, #{mobile}, #{email},
+                #{address}, #{status}, #{remark})
+    </insert>
+
+    <update id="updateSupplier">
+        UPDATE erp_supplier SET supplier_code = #{supplierCode}, supplier_name = #{supplierName},
+            contact_name = #{contactName}, mobile = #{mobile}, email = #{email},
+            address = #{address}, status = #{status}, remark = #{remark}
+        WHERE id = #{id}
+    </update>
+
+    <select id="findSupplierIdByCode" resultType="java.lang.Long">
+        SELECT id FROM erp_supplier WHERE supplier_code = #{supplierCode} AND deleted = 0
+    </select>
+
+    <select id="findSupplierId" resultType="java.lang.Long">
+        SELECT id FROM erp_supplier WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <update id="deleteSupplier">
+        UPDATE erp_supplier SET deleted = 1, status = 0 WHERE id = #{id}
+    </update>
+
+    <select id="customers" resultType="java.util.LinkedHashMap">
+        SELECT id, customer_code AS customerCode, customer_name AS customerName,
+               contact_name AS contactName, mobile, email, address,
+               credit_limit AS creditLimit, status, remark
+        FROM erp_customer WHERE deleted = 0 ORDER BY customer_code
+    </select>
+
+    <insert id="insertCustomer">
+        INSERT INTO erp_customer
+            (customer_code, customer_name, contact_name, mobile, email, address,
+             credit_limit, status, remark)
+        VALUES (#{customerCode}, #{customerName}, #{contactName}, #{mobile}, #{email},
+                #{address}, #{creditLimit}, #{status}, #{remark})
+    </insert>
+
+    <update id="updateCustomer">
+        UPDATE erp_customer SET customer_code = #{customerCode}, customer_name = #{customerName},
+            contact_name = #{contactName}, mobile = #{mobile}, email = #{email},
+            address = #{address}, credit_limit = #{creditLimit}, status = #{status},
+            remark = #{remark}
+        WHERE id = #{id}
+    </update>
+
+    <select id="findCustomerIdByCode" resultType="java.lang.Long">
+        SELECT id FROM erp_customer WHERE customer_code = #{customerCode} AND deleted = 0
+    </select>
+
+    <select id="findCustomerId" resultType="java.lang.Long">
+        SELECT id FROM erp_customer WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <update id="deleteCustomer">
+        UPDATE erp_customer SET deleted = 1, status = 0 WHERE id = #{id}
+    </update>
+
+    <select id="warehouses" resultType="java.util.LinkedHashMap">
+        SELECT w.id, w.warehouse_code AS warehouseCode, w.warehouse_name AS warehouseName,
+               w.manager_name AS managerName, w.address, w.status,
+               (SELECT COUNT(*) FROM inv_stock s WHERE s.warehouse_id = w.id AND s.quantity &lt;&gt; 0)
+               AS stockLineCount
+        FROM erp_warehouse w WHERE w.deleted = 0 ORDER BY w.warehouse_code
+    </select>
+
+    <insert id="insertWarehouse">
+        INSERT INTO erp_warehouse
+            (warehouse_code, warehouse_name, manager_name, address, status)
+        VALUES (#{warehouseCode}, #{warehouseName}, #{managerName}, #{address}, #{status})
+    </insert>
+
+    <update id="updateWarehouse">
+        UPDATE erp_warehouse SET warehouse_code = #{warehouseCode},
+            warehouse_name = #{warehouseName}, manager_name = #{managerName},
+            address = #{address}, status = #{status}
+        WHERE id = #{id}
+    </update>
+
+    <select id="findWarehouseIdByCode" resultType="java.lang.Long">
+        SELECT id FROM erp_warehouse WHERE warehouse_code = #{warehouseCode} AND deleted = 0
+    </select>
+
+    <select id="findWarehouseId" resultType="java.lang.Long">
+        SELECT id FROM erp_warehouse WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <select id="warehouseStockCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM inv_stock WHERE warehouse_id = #{id} AND quantity &lt;&gt; 0
+    </select>
+
+    <update id="deleteWarehouse">
+        UPDATE erp_warehouse SET deleted = 1, status = 0 WHERE id = #{id}
+    </update>
+
+    <select id="boms" resultType="java.util.LinkedHashMap">
+        SELECT b.id, b.bom_code AS bomCode, b.product_id AS productId,
+               p.material_code AS productCode, p.material_name AS productName,
+               b.version_no AS versionNo, b.status, b.effective_date AS effectiveDate, b.remark,
+               (SELECT COUNT(*) FROM erp_bom_item i WHERE i.bom_id = b.id) AS itemCount
+        FROM erp_bom b JOIN erp_material p ON p.id = b.product_id
+        WHERE b.deleted = 0 ORDER BY b.bom_code
+    </select>
+
+    <select id="bomHeader" resultType="java.util.LinkedHashMap">
+        SELECT b.id, b.bom_code AS bomCode, b.product_id AS productId,
+               p.material_code AS productCode, p.material_name AS productName,
+               b.version_no AS versionNo, b.status, b.effective_date AS effectiveDate, b.remark
+        FROM erp_bom b JOIN erp_material p ON p.id = b.product_id
+        WHERE b.id = #{id} AND b.deleted = 0
+    </select>
+
+    <select id="bomItems" resultType="java.util.LinkedHashMap">
+        SELECT i.id, i.material_id AS materialId, m.material_code AS materialCode,
+               m.material_name AS materialName, m.unit_code AS unitCode,
+               i.quantity, i.loss_rate AS lossRate, i.sort_no AS sortNo
+        FROM erp_bom_item i JOIN erp_material m ON m.id = i.material_id
+        WHERE i.bom_id = #{bomId} ORDER BY i.sort_no, i.id
+    </select>
+
+    <insert id="insertBom">
+        INSERT INTO erp_bom
+            (bom_code, product_id, version_no, status, effective_date, remark)
+        VALUES (#{bomCode}, #{productId}, #{versionNo}, #{status}, #{effectiveDate}, #{remark})
+    </insert>
+
+    <update id="updateBom">
+        UPDATE erp_bom SET bom_code = #{bomCode}, product_id = #{productId},
+            version_no = #{versionNo}, status = #{status},
+            effective_date = #{effectiveDate}, remark = #{remark}
+        WHERE id = #{id}
+    </update>
+
+    <select id="findBomIdByCode" resultType="java.lang.Long">
+        SELECT id FROM erp_bom WHERE bom_code = #{bomCode} AND deleted = 0
+    </select>
+
+    <select id="findBomId" resultType="java.lang.Long">
+        SELECT id FROM erp_bom WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <delete id="deleteBomItems">
+        DELETE FROM erp_bom_item WHERE bom_id = #{bomId}
+    </delete>
+
+    <insert id="insertBomItem">
+        INSERT INTO erp_bom_item (bom_id, material_id, quantity, loss_rate, sort_no)
+        VALUES (#{bomId}, #{materialId}, #{quantity}, #{lossRate}, #{sortNo})
+    </insert>
+
+    <update id="deleteBom">
+        UPDATE erp_bom SET deleted = 1, status = 'DISABLED' WHERE id = #{id}
+    </update>
+
+    <select id="defaultWarehouseId" resultType="java.lang.Long">
+        SELECT id FROM erp_warehouse
+        WHERE deleted = 0 AND status = 1 ORDER BY id LIMIT 1
+    </select>
+
+    <select id="activeBomId" resultType="java.lang.Long">
+        SELECT id FROM erp_bom
+        WHERE product_id = #{productId} AND status = 'ACTIVE' AND deleted = 0
+        ORDER BY effective_date DESC, id DESC LIMIT 1
+    </select>
+
+    <select id="activeUnitCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_unit WHERE unit_code = #{unitCode} AND status = 1
+    </select>
+
+    <select id="activeCategoryCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_material_category WHERE id = #{categoryId} AND status = 1
+    </select>
+
+</mapper>

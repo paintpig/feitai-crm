@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.ProductionMapper">
+
+    <select id="workOrders" resultType="java.util.LinkedHashMap">
+        SELECT w.id, w.work_order_no AS workOrderNo, w.product_id AS productId,
+               m.material_code AS productCode, m.material_name AS productName,
+               w.bom_id AS bomId, b.bom_code AS bomCode,
+               w.planned_quantity AS plannedQuantity, w.completed_quantity AS completedQuantity,
+               w.start_date AS startDate, w.due_date AS dueDate, w.priority, w.status,
+               w.default_warehouse_id AS warehouseId, wh.warehouse_name AS warehouseName,
+               w.remark, w.created_at AS createdAt,
+               (SELECT COUNT(*) FROM mo_bom_snapshot s WHERE s.work_order_id = w.id) AS materialCount,
+               (SELECT COUNT(*) FROM mo_bom_snapshot s WHERE s.work_order_id = w.id
+                    AND s.issued_quantity &lt; s.required_quantity) AS shortageMaterialCount
+        FROM mo_work_order w
+        JOIN erp_material m ON m.id = w.product_id
+        JOIN erp_bom b ON b.id = w.bom_id
+        JOIN erp_warehouse wh ON wh.id = w.default_warehouse_id
+        ORDER BY w.id DESC
+    </select>
+
+    <select id="countByStatus" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM mo_work_order WHERE status = #{status}
+    </select>
+
+    <select id="materials" resultType="java.util.LinkedHashMap">
+        SELECT s.id, s.material_id AS materialId, m.material_code AS materialCode,
+               m.material_name AS materialName, m.unit_code AS unitCode,
+               s.required_quantity AS requiredQuantity,
+               s.issued_quantity AS issuedQuantity,
+               (s.required_quantity - s.issued_quantity) AS remainingQuantity,
+               s.unit_cost AS unitCost
+        FROM mo_bom_snapshot s JOIN erp_material m ON m.id = s.material_id
+        WHERE s.work_order_id = #{workOrderId} ORDER BY m.material_code
+    </select>
+
+    <select id="reports" resultType="java.util.LinkedHashMap">
+        SELECT id, process_name AS processName, report_date AS reportDate,
+               good_quantity AS goodQuantity, defect_quantity AS defectQuantity, remark
+        FROM mo_process_report WHERE work_order_id = #{workOrderId} ORDER BY id DESC
+    </select>
+
+    <select id="activeBomMatchCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_bom
+        WHERE id = #{bomId} AND product_id = #{productId}
+          AND status = 'ACTIVE' AND deleted = 0
+    </select>
+
+    <insert id="insertWorkOrder">
+        INSERT INTO mo_work_order
+            (work_order_no, product_id, bom_id, planned_quantity, completed_quantity,
+             start_date, due_date, priority, status, default_warehouse_id, remark, created_by)
+        VALUES (#{workOrderNo}, #{productId}, #{bomId}, #{plannedQuantity}, 0,
+                #{startDate}, #{dueDate}, #{priority}, 'DRAFT', #{warehouseId}, #{remark}, #{createdBy})
+    </insert>
+
+    <select id="findWorkOrderIdByNo" resultType="java.lang.Long">
+        SELECT id FROM mo_work_order WHERE work_order_no = #{workOrderNo}
+    </select>
+
+    <select id="bomSnapshotSource" resultType="java.util.LinkedHashMap">
+        SELECT i.material_id AS materialId, i.quantity, i.loss_rate AS lossRate,
+               m.standard_cost AS standardCost
+        FROM erp_bom_item i JOIN erp_material m ON m.id = i.material_id
+        WHERE i.bom_id = #{bomId} ORDER BY i.sort_no, i.id
+    </select>
+
+    <insert id="insertBomSnapshot">
+        INSERT INTO mo_bom_snapshot
+            (work_order_id, material_id, required_quantity, issued_quantity, unit_cost)
+        VALUES (#{workOrderId}, #{materialId}, #{requiredQuantity}, 0, #{unitCost})
+    </insert>
+
+    <select id="lockedOrder" resultType="java.util.LinkedHashMap">
+        SELECT id, product_id AS productId, planned_quantity AS plannedQuantity,
+               completed_quantity AS completedQuantity,
+               default_warehouse_id AS warehouseId, status
+        FROM mo_work_order WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <update id="releaseWorkOrder">
+        UPDATE mo_work_order
+        SET status = 'RELEASED', start_date = COALESCE(start_date, CURRENT_DATE)
+        WHERE id = #{id}
+    </update>
+
+    <select id="outstandingMaterials" resultType="java.util.LinkedHashMap">
+        SELECT id, material_id AS materialId,
+               (required_quantity - issued_quantity) AS quantity, unit_cost AS unitCost
+        FROM mo_bom_snapshot
+        WHERE work_order_id = #{workOrderId} AND issued_quantity &lt; required_quantity
+        ORDER BY id
+    </select>
+
+    <insert id="insertIssue">
+        INSERT INTO mo_issue
+            (issue_no, work_order_id, issue_date, warehouse_id, status, remark, created_by)
+        VALUES (#{issueNo}, #{workOrderId}, CURRENT_DATE, #{warehouseId},
+                'POSTED', '按BOM快照自动领料', #{createdBy})
+    </insert>
+
+    <select id="findIssueIdByNo" resultType="java.lang.Long">
+        SELECT id FROM mo_issue WHERE issue_no = #{issueNo}
+    </select>
+
+    <insert id="insertIssueItem">
+        INSERT INTO mo_issue_item (issue_id, snapshot_id, material_id, quantity)
+        VALUES (#{issueId}, #{snapshotId}, #{materialId}, #{quantity})
+    </insert>
+
+    <update id="addIssuedQuantity">
+        UPDATE mo_bom_snapshot SET issued_quantity = issued_quantity + #{quantity}
+        WHERE id = #{snapshotId}
+    </update>
+
+    <update id="markInProgress">
+        UPDATE mo_work_order SET status = 'IN_PROGRESS' WHERE id = #{id}
+    </update>
+
+    <select id="reportedGoodQuantity" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(good_quantity), 0)
+        FROM mo_process_report WHERE work_order_id = #{workOrderId}
+    </select>
+
+    <insert id="insertReport">
+        INSERT INTO mo_process_report
+            (work_order_id, process_name, report_date, good_quantity, defect_quantity,
+             operator_employee_id, remark, created_by)
+        VALUES (#{workOrderId}, #{processName}, #{reportDate}, #{goodQuantity},
+                #{defectQuantity}, #{operatorEmployeeId}, #{remark}, #{createdBy})
+    </insert>
+
+    <select id="materialStandardCost" resultType="java.math.BigDecimal">
+        SELECT standard_cost FROM erp_material WHERE id = #{materialId}
+    </select>
+
+    <insert id="insertFinish">
+        INSERT INTO mo_finish
+            (finish_no, work_order_id, finish_date, warehouse_id, location_id, batch_no,
+             total_cost, status, remark, created_by)
+        VALUES (#{finishNo}, #{workOrderId}, #{finishDate}, #{warehouseId}, #{locationId},
+                #{batchNo}, #{totalCost}, 'POSTED', #{remark}, #{createdBy})
+    </insert>
+
+    <select id="findFinishIdByNo" resultType="java.lang.Long">
+        SELECT id FROM mo_finish WHERE finish_no = #{finishNo}
+    </select>
+
+    <insert id="insertFinishItem">
+        INSERT INTO mo_finish_item (finish_id, material_id, quantity, unit_cost)
+        VALUES (#{finishId}, #{materialId}, #{quantity}, #{unitCost})
+    </insert>
+
+    <update id="updateCompleted">
+        UPDATE mo_work_order SET completed_quantity = #{completedQuantity}, status = #{status}
+        WHERE id = #{id}
+    </update>
+
+    <select id="activeProductCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_material WHERE id = #{id} AND deleted = 0 AND status = 1
+    </select>
+
+    <select id="activeWarehouseCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_warehouse WHERE id = #{id} AND deleted = 0 AND status = 1
+    </select>
+
+</mapper>

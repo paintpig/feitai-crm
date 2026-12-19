@@ -7,55 +7,26 @@ import java.util.List;
 import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.mapper.InventoryMapper;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class InventoryService {
 
-    private final JdbcTemplate jdbc;
+    private final InventoryMapper mapper;
 
-    public InventoryService(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public InventoryService(InventoryMapper mapper) {
+        this.mapper = mapper;
     }
 
     public List<Map<String, Object>> list() {
-        return jdbc.queryForList(
-                "SELECT s.id, s.material_id AS materialId, m.material_code AS materialCode, " +
-                        "m.material_name AS materialName, m.specification, m.unit_code AS unitCode, " +
-                        "s.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName, " +
-                        "s.location_id AS locationId, COALESCE(l.location_code, '-') AS locationCode, " +
-                        "COALESCE(l.location_name, '默认库位') AS locationName, " +
-                        "s.batch_no AS batchNo, s.expire_date AS expireDate, s.received_at AS receivedAt, " +
-                        "s.quantity, s.locked_quantity AS lockedQuantity, " +
-                        "(s.quantity - s.locked_quantity) AS availableQuantity, s.unit_cost AS unitCost, " +
-                        "(s.quantity * s.unit_cost) AS stockAmount, m.safety_stock AS safetyStock, " +
-                        "CASE WHEN s.quantity <= m.safety_stock THEN 1 ELSE 0 END AS belowSafety, " +
-                        "s.updated_at AS updatedAt " +
-                        "FROM inv_stock s JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0 " +
-                        "JOIN erp_warehouse w ON w.id = s.warehouse_id AND w.deleted = 0 " +
-                        "LEFT JOIN erp_location l ON l.id = s.location_id " +
-                        "WHERE s.quantity <> 0 ORDER BY m.material_code, w.warehouse_code, " +
-                        "COALESCE(s.received_at, s.updated_at), s.id");
+        return mapper.stocks();
     }
 
     public List<Map<String, Object>> logs() {
-        return jdbc.queryForList(
-                "SELECT log.id, log.biz_type AS bizType, log.biz_no AS bizNo, log.biz_id AS bizId, " +
-                        "log.material_id AS materialId, m.material_code AS materialCode, " +
-                        "m.material_name AS materialName, log.warehouse_id AS warehouseId, " +
-                        "w.warehouse_name AS warehouseName, log.location_id AS locationId, " +
-                        "COALESCE(loc.location_code, '-') AS locationCode, log.batch_no AS batchNo, " +
-                        "log.quantity_change AS quantityChange, log.balance_after AS balanceAfter, " +
-                        "log.unit_cost AS unitCost, log.remark, u.username AS operatorName, " +
-                        "log.created_at AS createdAt " +
-                        "FROM inv_stock_log log JOIN erp_material m ON m.id = log.material_id " +
-                        "JOIN erp_warehouse w ON w.id = log.warehouse_id " +
-                        "LEFT JOIN erp_location loc ON loc.id = log.location_id " +
-                        "LEFT JOIN sys_user u ON u.id = log.created_by " +
-                        "ORDER BY log.id DESC LIMIT 500");
+        return mapper.logs();
     }
 
     @Transactional
@@ -122,21 +93,8 @@ public class InventoryService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "库存变动数量不能为 0");
         }
 
-        List<StockRow> rows = jdbc.query(
-                "SELECT id, quantity, locked_quantity, unit_cost, location_id, batch_no " +
-                        "FROM inv_stock WHERE material_id = ? AND warehouse_id = ? " +
-                        "AND location_id = ? AND batch_no = ? FOR UPDATE",
-                (rs, rowNum) -> new StockRow(
-                        rs.getLong("id"),
-                        rs.getBigDecimal("quantity"),
-                        rs.getBigDecimal("locked_quantity"),
-                        rs.getBigDecimal("unit_cost"),
-                        rs.getLong("location_id"),
-                        rs.getString("batch_no")),
-                materialId,
-                warehouseId,
-                safeLocationId,
-                safeBatchNo);
+        List<StockRow> rows = stockRows(mapper.exactStockForUpdate(
+                materialId, warehouseId, safeLocationId, safeBatchNo));
 
         BigDecimal oldQuantity = rows.isEmpty() ? BigDecimal.ZERO : rows.get(0).quantity;
         BigDecimal newQuantity = oldQuantity.add(safeDelta);
@@ -157,10 +115,7 @@ public class InventoryService {
         }
 
         if (rows.isEmpty()) {
-            jdbc.update(
-                    "INSERT INTO inv_stock " +
-                            "(material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity, " +
-                            "unit_cost, received_at) VALUES (?, ?, ?, ?, ?, 0, ?, CURRENT_TIMESTAMP(3))",
+            mapper.insertStock(
                     materialId,
                     warehouseId,
                     safeLocationId,
@@ -172,21 +127,10 @@ public class InventoryService {
             if (newQuantity.compareTo(row.lockedQuantity) < 0) {
                 throw new ApiException(HttpStatus.CONFLICT, "可用库存不足，存在已锁定库存");
             }
-            jdbc.update(
-                    "UPDATE inv_stock SET quantity = ?, unit_cost = ?, " +
-                            "received_at = CASE WHEN ? <= 0 THEN CURRENT_TIMESTAMP(3) " +
-                            "ELSE received_at END WHERE id = ?",
-                    newQuantity,
-                    newCost,
-                    oldQuantity,
-                    row.id);
+            mapper.updateStock(row.id, newQuantity, newCost, oldQuantity);
         }
 
-        jdbc.update(
-                "INSERT INTO inv_stock_log " +
-                        "(biz_type, biz_no, biz_id, material_id, warehouse_id, location_id, batch_no, " +
-                        "quantity_change, balance_after, unit_cost, remark, created_by) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        mapper.insertStockLog(
                 bizType,
                 bizNo,
                 bizId,
@@ -244,20 +188,7 @@ public class InventoryService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "出库数量必须大于 0");
         }
 
-        List<StockRow> rows = jdbc.query(
-                "SELECT id, quantity, locked_quantity, unit_cost, location_id, batch_no " +
-                        "FROM inv_stock WHERE material_id = ? AND warehouse_id = ? " +
-                        "AND (quantity - locked_quantity) > 0 " +
-                        "ORDER BY COALESCE(received_at, updated_at), id FOR UPDATE",
-                (rs, rowNum) -> new StockRow(
-                        rs.getLong("id"),
-                        rs.getBigDecimal("quantity"),
-                        rs.getBigDecimal("locked_quantity"),
-                        rs.getBigDecimal("unit_cost"),
-                        rs.getLong("location_id"),
-                        rs.getString("batch_no")),
-                materialId,
-                warehouseId);
+        List<StockRow> rows = stockRows(mapper.fifoStockForUpdate(materialId, warehouseId));
 
         BigDecimal available = rows.stream()
                 .map(row -> row.quantity.subtract(row.lockedQuantity))
@@ -302,15 +233,21 @@ public class InventoryService {
         if (materialId == null) {
             return Collections.emptyList();
         }
-        return jdbc.queryForList(
-                "SELECT s.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName, " +
-                        "s.quantity, s.locked_quantity AS lockedQuantity, " +
-                        "(s.quantity - s.locked_quantity) AS availableQuantity, " +
-                        "s.location_id AS locationId, s.batch_no AS batchNo, " +
-                        "s.received_at AS receivedAt FROM inv_stock s " +
-                        "JOIN erp_warehouse w ON w.id = s.warehouse_id " +
-                        "WHERE s.material_id = ? AND s.quantity > 0 ORDER BY s.received_at, s.id",
-                materialId);
+        return mapper.materialStock(materialId);
+    }
+
+    private List<StockRow> stockRows(List<Map<String, Object>> rows) {
+        return rows.stream().map(this::stockRow).collect(java.util.stream.Collectors.toList());
+    }
+
+    private StockRow stockRow(Map<String, Object> row) {
+        return new StockRow(
+                ((Number) row.get("id")).longValue(),
+                (BigDecimal) row.get("quantity"),
+                (BigDecimal) row.get("lockedQuantity"),
+                (BigDecimal) row.get("unitCost"),
+                ((Number) row.get("locationId")).longValue(),
+                row.get("batchNo") == null ? "" : String.valueOf(row.get("batchNo")));
     }
 
     private static class StockRow {

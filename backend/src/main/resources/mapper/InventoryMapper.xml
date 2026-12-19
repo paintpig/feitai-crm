@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.InventoryMapper">
+
+    <select id="stocks" resultType="java.util.LinkedHashMap">
+        SELECT s.id, s.material_id AS materialId, m.material_code AS materialCode,
+               m.material_name AS materialName, m.specification, m.unit_code AS unitCode,
+               s.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               s.location_id AS locationId, COALESCE(l.location_code, '-') AS locationCode,
+               COALESCE(l.location_name, '默认库位') AS locationName,
+               s.batch_no AS batchNo, s.expire_date AS expireDate, s.received_at AS receivedAt,
+               s.quantity, s.locked_quantity AS lockedQuantity,
+               (s.quantity - s.locked_quantity) AS availableQuantity, s.unit_cost AS unitCost,
+               (s.quantity * s.unit_cost) AS stockAmount, m.safety_stock AS safetyStock,
+               CASE WHEN s.quantity &lt;= m.safety_stock THEN 1 ELSE 0 END AS belowSafety,
+               s.updated_at AS updatedAt
+        FROM inv_stock s
+        JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0
+        JOIN erp_warehouse w ON w.id = s.warehouse_id AND w.deleted = 0
+        LEFT JOIN erp_location l ON l.id = s.location_id
+        WHERE s.quantity &lt;&gt; 0
+        ORDER BY m.material_code, w.warehouse_code, COALESCE(s.received_at, s.updated_at), s.id
+    </select>
+
+    <select id="logs" resultType="java.util.LinkedHashMap">
+        SELECT log.id, log.biz_type AS bizType, log.biz_no AS bizNo, log.biz_id AS bizId,
+               log.material_id AS materialId, m.material_code AS materialCode,
+               m.material_name AS materialName, log.warehouse_id AS warehouseId,
+               w.warehouse_name AS warehouseName, log.location_id AS locationId,
+               COALESCE(loc.location_code, '-') AS locationCode, log.batch_no AS batchNo,
+               log.quantity_change AS quantityChange, log.balance_after AS balanceAfter,
+               log.unit_cost AS unitCost, log.remark, u.username AS operatorName,
+               log.created_at AS createdAt
+        FROM inv_stock_log log
+        JOIN erp_material m ON m.id = log.material_id
+        JOIN erp_warehouse w ON w.id = log.warehouse_id
+        LEFT JOIN erp_location loc ON loc.id = log.location_id
+        LEFT JOIN sys_user u ON u.id = log.created_by
+        ORDER BY log.id DESC LIMIT 500
+    </select>
+
+    <select id="exactStockForUpdate" resultType="java.util.LinkedHashMap">
+        SELECT id, quantity, locked_quantity AS lockedQuantity, unit_cost AS unitCost,
+               location_id AS locationId, batch_no AS batchNo
+        FROM inv_stock
+        WHERE material_id = #{materialId} AND warehouse_id = #{warehouseId}
+          AND location_id = #{locationId} AND batch_no = #{batchNo}
+        FOR UPDATE
+    </select>
+
+    <insert id="insertStock">
+        INSERT INTO inv_stock
+            (material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity,
+             unit_cost, received_at)
+        VALUES (#{materialId}, #{warehouseId}, #{locationId}, #{batchNo}, #{quantity},
+                0, #{unitCost}, CURRENT_TIMESTAMP(3))
+    </insert>
+
+    <update id="updateStock">
+        UPDATE inv_stock SET quantity = #{quantity}, unit_cost = #{unitCost},
+            received_at = CASE WHEN #{oldQuantity} &lt;= 0 THEN CURRENT_TIMESTAMP(3)
+                               ELSE received_at END
+        WHERE id = #{id}
+    </update>
+
+    <insert id="insertStockLog">
+        INSERT INTO inv_stock_log
+            (biz_type, biz_no, biz_id, material_id, warehouse_id, location_id, batch_no,
+             quantity_change, balance_after, unit_cost, remark, created_by)
+        VALUES (#{bizType}, #{bizNo}, #{bizId}, #{materialId}, #{warehouseId}, #{locationId},
+                #{batchNo}, #{quantityChange}, #{balanceAfter}, #{unitCost}, #{remark}, #{userId})
+    </insert>
+
+    <select id="fifoStockForUpdate" resultType="java.util.LinkedHashMap">
+        SELECT id, quantity, locked_quantity AS lockedQuantity, unit_cost AS unitCost,
+               location_id AS locationId, batch_no AS batchNo
+        FROM inv_stock
+        WHERE material_id = #{materialId} AND warehouse_id = #{warehouseId}
+          AND (quantity - locked_quantity) &gt; 0
+        ORDER BY COALESCE(received_at, updated_at), id FOR UPDATE
+    </select>
+
+    <select id="materialStock" resultType="java.util.LinkedHashMap">
+        SELECT s.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               s.quantity, s.locked_quantity AS lockedQuantity,
+               (s.quantity - s.locked_quantity) AS availableQuantity,
+               s.location_id AS locationId, s.batch_no AS batchNo, s.received_at AS receivedAt
+        FROM inv_stock s JOIN erp_warehouse w ON w.id = s.warehouse_id
+        WHERE s.material_id = #{materialId} AND s.quantity &gt; 0
+        ORDER BY s.received_at, s.id
+    </select>
+
+</mapper>

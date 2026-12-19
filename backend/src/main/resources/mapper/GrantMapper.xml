@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.GrantMapper">
+
+    <select id="listUsers" resultType="java.util.LinkedHashMap">
+        SELECT u.id,
+               u.username,
+               u.status,
+               u.employee_id AS employeeId,
+               e.employee_no AS employeeNo,
+               e.full_name AS fullName,
+               o.org_name AS orgName
+        FROM sys_user u
+        LEFT JOIN hr_employee e ON e.id = u.employee_id AND e.deleted = 0
+        LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
+            AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
+        LEFT JOIN sys_org_unit o ON o.id = a.org_id AND o.deleted = 0
+        WHERE u.deleted = 0
+        ORDER BY u.id
+    </select>
+
+    <select id="listGrants" resultType="java.util.LinkedHashMap">
+        SELECT ur.id,
+               ur.role_id AS roleId,
+               r.role_code AS roleCode,
+               r.role_name AS roleName,
+               ur.grant_org_id AS grantOrgId,
+               o.org_name AS grantOrgName,
+               ur.data_scope_type AS dataScopeType,
+               ur.effective_from AS effectiveFrom,
+               ur.effective_to AS effectiveTo,
+               ur.status
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0
+        LEFT JOIN sys_org_unit o ON o.id = ur.grant_org_id AND o.deleted = 0
+        WHERE ur.user_id = #{userId} AND ur.deleted = 0
+        ORDER BY ur.id
+    </select>
+
+    <select id="listCustomOrgIds" resultType="java.lang.Long">
+        SELECT org_id
+        FROM sys_user_role_data_org
+        WHERE user_role_id = #{grantId} AND deleted = 0
+        ORDER BY org_id
+    </select>
+
+    <select id="countUser" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM sys_user WHERE id = #{userId} AND deleted = 0
+    </select>
+
+    <select id="listGrantIds" resultType="java.lang.Long">
+        SELECT id FROM sys_user_role WHERE user_id = #{userId}
+    </select>
+
+    <delete id="deleteCustomOrgs">
+        DELETE FROM sys_user_role_data_org WHERE user_role_id = #{grantId}
+    </delete>
+
+    <delete id="deleteUserRoles">
+        DELETE FROM sys_user_role WHERE user_id = #{userId}
+    </delete>
+
+    <insert id="insertUserRole" parameterType="map"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO sys_user_role
+            (user_id, role_id, grant_org_id, data_scope_type,
+             effective_from, effective_to, status)
+        VALUES
+            (#{userId}, #{roleId}, #{grantOrgId,jdbcType=BIGINT}, #{dataScopeType},
+             #{effectiveFrom,jdbcType=TIMESTAMP}, #{effectiveTo,jdbcType=TIMESTAMP}, #{status})
+    </insert>
+
+    <insert id="insertCustomOrg">
+        INSERT INTO sys_user_role_data_org (user_role_id, org_id)
+        VALUES (#{grantId}, #{orgId})
+    </insert>
+
+    <select id="countActiveRole" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM sys_role
+        WHERE id = #{roleId} AND deleted = 0 AND status = 1
+    </select>
+
+    <select id="countOrganization" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM sys_org_unit WHERE id = #{orgId} AND deleted = 0
+    </select>
+</mapper>

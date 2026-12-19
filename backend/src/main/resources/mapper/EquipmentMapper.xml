@@ -1,0 +1,829 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.EquipmentMapper">
+
+    <select id="countBusinessNumber" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM ${table} WHERE ${column} = #{value}
+    </select>
+
+    <select id="countTotalDevices" resultType="int">
+        SELECT COUNT(*) FROM erp_equipment WHERE status != 4
+    </select>
+
+    <select id="countNormalDevices" resultType="int">
+        SELECT COUNT(*) FROM erp_equipment WHERE status = 1
+    </select>
+
+    <select id="countMaintenanceDevices" resultType="int">
+        SELECT COUNT(*) FROM erp_equipment WHERE status = 2
+    </select>
+
+    <select id="countStoppedDevices" resultType="int">
+        SELECT COUNT(*) FROM erp_equipment WHERE status = 3
+    </select>
+
+    <select id="countOpenDowntime" resultType="int">
+        SELECT COUNT(*) FROM eq_downtime WHERE status = 'OPEN'
+    </select>
+
+    <select id="countPendingMaintenance" resultType="int">
+        SELECT COUNT(*) FROM eq_maintenance
+        WHERE status IN ('PENDING', 'IN_PROGRESS')
+    </select>
+
+    <select id="countOverdueMaintenance" resultType="int">
+        SELECT COUNT(*) FROM erp_equipment e
+        WHERE e.status != 4
+          AND DATE_ADD(
+              COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
+              INTERVAL e.maintenance_cycle_days DAY
+          ) &lt; CURRENT_DATE
+    </select>
+
+    <select id="countLowSpareParts" resultType="int">
+        SELECT COUNT(*) FROM eq_spare_part p
+        JOIN erp_material m ON m.id = p.material_id AND m.deleted = 0
+        WHERE p.deleted = 0
+          AND p.status = 1
+          AND COALESCE((
+              SELECT SUM(s.quantity) FROM inv_stock s
+              WHERE s.material_id = p.material_id
+          ), 0) &lt;= m.safety_stock
+    </select>
+
+    <select id="countDowntimeMinutesMonth" resultType="long">
+        SELECT COALESCE(SUM(duration_minutes), 0)
+        FROM eq_downtime
+        WHERE status = 'CLOSED'
+          AND started_at &gt;= DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')
+          AND started_at &lt; DATE_ADD(CURRENT_DATE, INTERVAL 1 DAY)
+    </select>
+
+    <select id="countCheckNgCountMonth" resultType="int">
+        SELECT COUNT(*) FROM eq_check_item
+        WHERE check_result = 'NG'
+          AND check_date &gt;= DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')
+          AND check_date &lt;= CURRENT_DATE
+    </select>
+
+    <select id="workshopReferences" resultType="java.util.LinkedHashMap">
+        SELECT id, workshop_code AS workshopCode, workshop_name AS workshopName
+        FROM erp_workshop
+        WHERE status = 1
+        ORDER BY workshop_code
+    </select>
+
+    <select id="lineReferences" resultType="java.util.LinkedHashMap">
+        SELECT id, line_code AS lineCode, line_name AS lineName,
+               workshop_id AS workshopId
+        FROM erp_production_line
+        WHERE status = 1
+        ORDER BY line_code
+    </select>
+
+    <select id="shiftReferences" resultType="java.util.LinkedHashMap">
+        SELECT id, shift_code AS shiftCode, shift_name AS shiftName,
+               start_time AS startTime, end_time AS endTime
+        FROM erp_shift
+        WHERE status = 1
+        ORDER BY shift_code
+    </select>
+
+    <select id="warehouseReferences" resultType="java.util.LinkedHashMap">
+        SELECT id, warehouse_code AS warehouseCode, warehouse_name AS warehouseName
+        FROM erp_warehouse
+        WHERE deleted = 0 AND status = 1
+        ORDER BY warehouse_code
+    </select>
+
+    <select id="locationReferences" resultType="java.util.LinkedHashMap">
+        SELECT id, warehouse_id AS warehouseId, location_code AS locationCode,
+               location_name AS locationName
+        FROM erp_location
+        WHERE status = 1
+        ORDER BY warehouse_id, location_code
+    </select>
+
+    <select id="departmentReferences" resultType="java.util.LinkedHashMap">
+        SELECT id, org_code AS departmentCode, org_name AS departmentName
+        FROM sys_org_unit
+        WHERE deleted = 0 AND status = 1 AND org_type = 'DEPARTMENT'
+        ORDER BY sort_no, org_name
+    </select>
+
+    <select id="supplierReferences" resultType="java.util.LinkedHashMap">
+        SELECT id, supplier_code AS supplierCode, supplier_name AS supplierName
+        FROM erp_supplier
+        WHERE deleted = 0 AND status = 1
+        ORDER BY supplier_code
+    </select>
+
+    <select id="devices" resultType="java.util.LinkedHashMap">
+        SELECT e.id, e.equipment_code AS equipmentCode,
+               e.equipment_name AS equipmentName,
+               e.equipment_type AS equipmentType, e.specification, e.manufacturer,
+               e.purchase_date AS purchaseDate,
+               e.maintenance_cycle_days AS maintenanceCycleDays,
+               e.last_maintenance_date AS lastMaintenanceDate,
+               DATE_ADD(
+                   COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
+                   INTERVAL e.maintenance_cycle_days DAY
+               ) AS nextMaintenanceDate,
+               CASE
+                   WHEN DATE_ADD(
+                       COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
+                       INTERVAL e.maintenance_cycle_days DAY
+                   ) &lt; CURRENT_DATE THEN 1
+                   ELSE 0
+               END AS overdue,
+               e.manager_name AS managerName, e.status,
+               CASE e.status
+                   WHEN 1 THEN '正常'
+                   WHEN 2 THEN '维修中'
+                   WHEN 3 THEN '停机'
+                   WHEN 4 THEN '报废'
+                   ELSE '停用'
+               END AS statusName,
+               e.workshop_id AS workshopId, ws.workshop_name AS workshopName,
+               e.line_id AS lineId, pl.line_name AS lineName, e.remark
+        FROM erp_equipment e
+        LEFT JOIN erp_workshop ws ON ws.id = e.workshop_id
+        LEFT JOIN erp_production_line pl ON pl.id = e.line_id
+        ORDER BY e.status, e.equipment_code
+    </select>
+
+    <select id="equipmentType" resultType="java.lang.String">
+        SELECT equipment_type FROM erp_equipment
+        WHERE id = #{equipmentId} AND status != 4
+    </select>
+
+    <insert id="insertDeviceRow" parameterType="map"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO erp_equipment
+            (equipment_code, equipment_name, equipment_type, specification,
+             manufacturer, purchase_date, maintenance_cycle_days, manager_name,
+             remark, workshop_id, line_id, status)
+        VALUES
+            (#{equipmentCode}, #{equipmentName}, #{equipmentType}, #{specification},
+             #{manufacturer}, #{purchaseDate}, #{maintenanceCycleDays}, #{managerName},
+             #{remark}, #{workshopId}, #{lineId}, #{status})
+    </insert>
+
+    <update id="updateDevice">
+        UPDATE erp_equipment
+        SET equipment_code = TRIM(#{request.equipmentCode}),
+            equipment_name = TRIM(#{request.equipmentName}),
+            equipment_type = #{request.equipmentType},
+            specification = #{request.specification},
+            manufacturer = #{request.manufacturer},
+            purchase_date = #{purchaseDate},
+            maintenance_cycle_days = #{maintenanceCycleDays},
+            manager_name = #{request.managerName},
+            remark = #{request.remark},
+            workshop_id = #{request.workshopId},
+            line_id = #{request.lineId},
+            status = #{status}
+        WHERE id = #{id}
+    </update>
+
+    <select id="lockedDevice" resultType="java.util.LinkedHashMap">
+        SELECT e.id, e.equipment_code AS equipmentCode,
+               e.equipment_name AS equipmentName,
+               e.equipment_type AS equipmentType,
+               e.workshop_id AS workshopId, e.line_id AS lineId, e.status
+        FROM erp_equipment e
+        WHERE e.id = #{id} AND e.status != 4
+        FOR UPDATE
+    </select>
+
+    <select id="workshopExists" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM erp_workshop
+            WHERE id = #{workshopId} AND status = 1
+        )
+    </select>
+
+    <select id="lineExists" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM erp_production_line
+            WHERE id = #{lineId} AND status = 1
+        )
+    </select>
+
+    <select id="lineBelongsToWorkshop" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM erp_production_line
+            WHERE id = #{lineId} AND workshop_id = #{workshopId} AND status = 1
+        )
+    </select>
+
+    <select id="shiftExists" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM erp_shift
+            WHERE id = #{shiftId} AND status = 1
+        )
+    </select>
+
+    <select id="supplierExists" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM erp_supplier
+            WHERE id = #{supplierId} AND deleted = 0
+        )
+    </select>
+
+    <select id="departmentExists" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM sys_org_unit
+            WHERE id = #{departmentId} AND deleted = 0 AND status = 1
+        )
+    </select>
+
+    <update id="markLastMaintenanceDate">
+        UPDATE erp_equipment
+        SET last_maintenance_date = CURRENT_DATE
+        WHERE id = #{equipmentId}
+    </update>
+
+    <select id="templatesByType" resultType="java.util.LinkedHashMap">
+        SELECT id, template_code AS templateCode,
+               equipment_type AS equipmentType, item_name AS itemName,
+               check_method AS checkMethod, sort_no AS sortNo
+        FROM eq_check_template
+        WHERE equipment_type = #{equipmentType} AND status = 1
+        ORDER BY sort_no, id
+    </select>
+
+    <select id="checks" resultType="java.util.LinkedHashMap">
+        SELECT r.id, r.check_no AS checkNo, r.check_month AS checkMonth,
+               r.checker, r.status, r.confirmed_at AS confirmedAt, r.remark,
+               e.id AS equipmentId, e.equipment_code AS equipmentCode,
+               e.equipment_name AS equipmentName,
+               (SELECT COUNT(*) FROM eq_check_item i WHERE i.record_id = r.id)
+                   AS itemCount,
+               (SELECT COUNT(*) FROM eq_check_item i
+                WHERE i.record_id = r.id AND i.check_result = 'NG') AS ngCount,
+               r.created_at AS createdAt
+        FROM eq_check_record r
+        JOIN erp_equipment e ON e.id = r.equipment_id
+        ORDER BY r.check_month DESC, r.id DESC
+    </select>
+
+    <select id="lockedRecord" resultType="java.util.LinkedHashMap">
+        SELECT id, status
+        FROM eq_check_record
+        WHERE equipment_id = #{equipmentId} AND check_month = #{month}
+        FOR UPDATE
+    </select>
+
+    <insert id="insertRecordRow" parameterType="map"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO eq_check_record
+            (check_no, equipment_id, check_month, checker, status,
+             confirmed_at, remark, created_by)
+        VALUES
+            (#{checkNo}, #{equipmentId}, #{month}, #{checker}, 'CONFIRMED',
+             CURRENT_TIMESTAMP(3), #{remark}, #{userId})
+    </insert>
+
+    <update id="updateRecord">
+        UPDATE eq_check_record
+        SET checker = #{checker},
+            remark = #{remark},
+            status = 'CONFIRMED',
+            confirmed_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{recordId}
+    </update>
+
+    <select id="linkedOrderCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM eq_check_item
+        WHERE record_id = #{recordId}
+          AND check_date = #{checkDate}
+          AND (downtime_id IS NOT NULL OR maintenance_id IS NOT NULL)
+    </select>
+
+    <delete id="deleteItems">
+        DELETE FROM eq_check_item
+        WHERE record_id = #{recordId} AND check_date = #{checkDate}
+    </delete>
+
+    <select id="templateExists" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM eq_check_template
+            WHERE id = #{templateId}
+              AND equipment_type = #{equipmentType}
+              AND status = 1
+        )
+    </select>
+
+    <insert id="insertItem">
+        INSERT INTO eq_check_item
+            (record_id, equipment_id, template_id, check_date, check_result,
+             abnormal_description, downtime_id, maintenance_id, checker)
+        VALUES
+            (#{recordId}, #{equipmentId}, #{templateId}, #{checkDate}, #{result},
+             #{abnormalDescription}, #{downtimeId}, #{maintenanceId}, #{checker})
+    </insert>
+
+    <select id="downtimes" resultType="java.util.LinkedHashMap">
+        SELECT d.id, d.downtime_no AS downtimeNo,
+               d.equipment_id AS equipmentId, e.equipment_code AS equipmentCode,
+               e.equipment_name AS equipmentName, d.line_id AS lineId,
+               pl.line_name AS lineName, d.shift_id AS shiftId,
+               s.shift_name AS shiftName, d.downtime_type AS downtimeType,
+               d.started_at AS startedAt, d.ended_at AS endedAt,
+               d.duration_minutes AS durationMinutes, d.reason, d.handler,
+               d.maintenance_id AS maintenanceId, d.status,
+               d.created_at AS createdAt
+        FROM eq_downtime d
+        JOIN erp_equipment e ON e.id = d.equipment_id
+        LEFT JOIN erp_production_line pl ON pl.id = d.line_id
+        LEFT JOIN erp_shift s ON s.id = d.shift_id
+        ORDER BY CASE d.status WHEN 'OPEN' THEN 0 ELSE 1 END,
+                 d.started_at DESC
+    </select>
+
+    <select id="maintenances" resultType="java.util.LinkedHashMap">
+        SELECT m.id, m.maintenance_no AS maintenanceNo,
+               m.equipment_id AS equipmentId, e.equipment_code AS equipmentCode,
+               e.equipment_name AS equipmentName, m.downtime_id AS downtimeId,
+               d.downtime_no AS downtimeNo,
+               m.maintenance_type AS maintenanceType,
+               m.plan_start_time AS planStartTime,
+               m.plan_end_time AS planEndTime,
+               m.actual_start_time AS actualStartTime,
+               m.actual_end_time AS actualEndTime, m.content, m.maintainer,
+               m.checker, m.check_time AS checkTime,
+               m.check_result AS checkResult, m.cost_amount AS costAmount,
+               m.status, m.remark, m.created_at AS createdAt
+        FROM eq_maintenance m
+        JOIN erp_equipment e ON e.id = m.equipment_id
+        LEFT JOIN eq_downtime d ON d.id = m.downtime_id
+        ORDER BY CASE m.status
+                     WHEN 'PENDING' THEN 0
+                     WHEN 'IN_PROGRESS' THEN 1
+                     ELSE 2
+                 END,
+                 m.id DESC
+    </select>
+
+    <select id="openDowntime" resultType="java.lang.Long">
+        SELECT id FROM eq_downtime
+        WHERE equipment_id = #{equipmentId} AND status = 'OPEN'
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="activeMaintenance" resultType="java.lang.Long">
+        SELECT id FROM eq_maintenance
+        WHERE downtime_id = #{downtimeId}
+          AND status IN ('PENDING', 'IN_PROGRESS')
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <insert id="insertDowntimeRow" parameterType="map"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO eq_downtime
+            (downtime_no, equipment_id, line_id, shift_id, downtime_type,
+             started_at, reason, handler, status, created_by)
+        VALUES
+            (#{downtimeNo}, #{equipmentId}, #{lineId}, #{shiftId}, #{downtimeType},
+             #{startedAt}, #{reason}, #{handler}, 'OPEN', #{userId})
+    </insert>
+
+    <insert id="insertMaintenanceRow" parameterType="map"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO eq_maintenance
+            (maintenance_no, equipment_id, downtime_id, maintenance_type,
+             plan_start_time, content, maintainer, status, created_by)
+        VALUES
+            (#{maintenanceNo}, #{equipmentId}, #{downtimeId}, #{maintenanceType},
+             CURRENT_TIMESTAMP(3), #{content}, #{maintainer}, 'PENDING', #{userId})
+    </insert>
+
+    <select id="lockedDowntime" resultType="java.util.LinkedHashMap">
+        SELECT id, equipment_id AS equipmentId, status
+        FROM eq_downtime
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <select id="lockedMaintenance" resultType="java.util.LinkedHashMap">
+        SELECT id, equipment_id AS equipmentId, downtime_id AS downtimeId, status
+        FROM eq_maintenance
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <update id="setMaintenancePlan">
+        UPDATE eq_maintenance
+        SET plan_start_time = #{planStartTime},
+            plan_end_time = #{planEndTime},
+            remark = #{remark}
+        WHERE id = #{id}
+    </update>
+
+    <update id="startMaintenance">
+        UPDATE eq_maintenance
+        SET status = 'IN_PROGRESS',
+            actual_start_time = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+    </update>
+
+    <update id="completeMaintenance">
+        UPDATE eq_maintenance
+        SET status = 'COMPLETED',
+            actual_end_time = CURRENT_TIMESTAMP(3),
+            checker = #{checker},
+            check_time = CURRENT_TIMESTAMP(3),
+            check_result = #{result},
+            cost_amount = #{costAmount},
+            content = COALESCE(#{content}, content),
+            remark = #{remark}
+        WHERE id = #{id}
+    </update>
+
+    <update id="cancelMaintenance">
+        UPDATE eq_maintenance SET status = 'CANCELLED' WHERE id = #{id}
+    </update>
+
+    <update id="closeDowntime">
+        UPDATE eq_downtime
+        SET ended_at = CURRENT_TIMESTAMP(3),
+            duration_minutes = GREATEST(
+                TIMESTAMPDIFF(MINUTE, started_at, CURRENT_TIMESTAMP), 0
+            ),
+            status = 'CLOSED'
+        WHERE id = #{id}
+    </update>
+
+    <update id="cancelDowntime">
+        UPDATE eq_downtime SET status = 'CANCELLED' WHERE id = #{id}
+    </update>
+
+    <update id="closeDowntimeForMaintenance">
+        UPDATE eq_downtime
+        SET ended_at = CURRENT_TIMESTAMP(3),
+            duration_minutes = GREATEST(
+                TIMESTAMPDIFF(MINUTE, started_at, CURRENT_TIMESTAMP), 0
+            ),
+            status = 'CLOSED'
+        WHERE id = #{id} AND status = 'OPEN'
+    </update>
+
+    <update id="reopenDowntime">
+        UPDATE eq_downtime
+        SET status = 'OPEN', ended_at = NULL
+        WHERE id = #{id}
+    </update>
+
+    <update id="syncEquipmentStatus">
+        UPDATE erp_equipment e
+        SET e.status = CASE
+            WHEN e.status = 4 THEN 4
+            WHEN EXISTS(
+                SELECT 1 FROM eq_downtime d
+                WHERE d.equipment_id = e.id AND d.status = 'OPEN'
+            ) THEN 3
+            WHEN EXISTS(
+                SELECT 1 FROM eq_maintenance m
+                WHERE m.equipment_id = e.id
+                  AND m.status IN ('PENDING', 'IN_PROGRESS')
+            ) THEN 2
+            ELSE 1
+        END
+        WHERE e.id = #{equipmentId}
+    </update>
+
+    <select id="openDowntimeCount" resultType="int">
+        SELECT COUNT(*) FROM eq_downtime
+        WHERE equipment_id = #{equipmentId} AND status = 'OPEN'
+    </select>
+
+    <select id="activeMaintenanceCount" resultType="int">
+        SELECT COUNT(*) FROM eq_maintenance
+        WHERE equipment_id = #{equipmentId}
+          AND status IN ('PENDING', 'IN_PROGRESS')
+    </select>
+
+    <select id="maintenanceCanBeIssued" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM eq_maintenance
+            WHERE id = #{maintenanceId}
+              AND equipment_id = #{equipmentId}
+              AND status IN ('PENDING', 'IN_PROGRESS', 'COMPLETED')
+        )
+    </select>
+
+    <update id="addMaintenanceCost">
+        UPDATE eq_maintenance
+        SET cost_amount = cost_amount + #{amount}
+        WHERE id = #{maintenanceId}
+    </update>
+
+    <update id="subtractMaintenanceCost">
+        UPDATE eq_maintenance
+        SET cost_amount = GREATEST(cost_amount - #{amount}, 0)
+        WHERE id = #{maintenanceId}
+    </update>
+
+    <select id="spareParts" resultType="java.util.LinkedHashMap">
+        SELECT p.id, p.part_code AS partCode, p.part_name AS partName,
+               p.material_id AS materialId, m.material_code AS materialCode,
+               m.unit_code AS unitCode, m.specification,
+               m.safety_stock AS safetyStock,
+               m.standard_cost AS referencePrice,
+               p.spare_type AS spareType, p.equipment_type AS equipmentType,
+               p.brand, p.supplier_id AS supplierId,
+               s.supplier_name AS supplierName, p.status, p.remark,
+               COALESCE((
+                   SELECT SUM(st.quantity) FROM inv_stock st
+                   WHERE st.material_id = p.material_id
+               ), 0) AS totalStock,
+               CASE WHEN COALESCE((
+                   SELECT SUM(st.quantity) FROM inv_stock st
+                   WHERE st.material_id = p.material_id
+               ), 0) &lt;= m.safety_stock THEN 1 ELSE 0 END AS lowStock
+        FROM eq_spare_part p
+        JOIN erp_material m ON m.id = p.material_id
+        LEFT JOIN erp_supplier s ON s.id = p.supplier_id
+        WHERE p.deleted = 0
+        ORDER BY p.part_code
+    </select>
+
+    <select id="spareInventory" resultType="java.util.LinkedHashMap">
+        SELECT s.id, p.id AS sparePartId, p.part_code AS partCode,
+               p.part_name AS partName, m.unit_code AS unitCode,
+               s.warehouse_id AS warehouseId,
+               w.warehouse_name AS warehouseName,
+               s.location_id AS locationId,
+               COALESCE(l.location_code, '-') AS locationCode,
+               s.batch_no AS batchNo, s.quantity,
+               s.locked_quantity AS lockedQuantity,
+               (s.quantity - s.locked_quantity) AS availableQuantity,
+               s.unit_cost AS unitCost,
+               (s.quantity * s.unit_cost) AS stockAmount,
+               m.safety_stock AS safetyStock,
+               CASE WHEN s.quantity &lt;= m.safety_stock THEN 1 ELSE 0 END AS lowStock,
+               s.received_at AS receivedAt
+        FROM inv_stock s
+        JOIN eq_spare_part p ON p.material_id = s.material_id AND p.deleted = 0
+        JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0
+        JOIN erp_warehouse w ON w.id = s.warehouse_id AND w.deleted = 0
+        LEFT JOIN erp_location l ON l.id = s.location_id
+        WHERE s.quantity &gt; 0
+        ORDER BY p.part_code, s.warehouse_id, s.location_id, s.received_at
+    </select>
+
+    <select id="spareInbounds" resultType="java.util.LinkedHashMap">
+        SELECT i.id, i.inbound_no AS inboundNo,
+               i.inbound_date AS inboundDate, i.source_type AS sourceType,
+               i.supplier_id AS supplierId, s.supplier_name AS supplierName,
+               i.source_no AS sourceNo, i.status,
+               i.total_amount AS totalAmount, i.posted_at AS postedAt,
+               i.remark, i.created_at AS createdAt,
+               (SELECT COUNT(*) FROM eq_spare_inbound_item x
+                WHERE x.inbound_id = i.id) AS itemCount
+        FROM eq_spare_inbound i
+        LEFT JOIN erp_supplier s ON s.id = i.supplier_id
+        ORDER BY i.id DESC
+    </select>
+
+    <select id="spareIssues" resultType="java.util.LinkedHashMap">
+        SELECT i.id, i.issue_no AS issueNo, i.issue_date AS issueDate,
+               i.equipment_id AS equipmentId,
+               e.equipment_code AS equipmentCode,
+               e.equipment_name AS equipmentName,
+               i.maintenance_id AS maintenanceId,
+               m.maintenance_no AS maintenanceNo,
+               i.department_id AS departmentId,
+               o.org_name AS departmentName, i.requester, i.status,
+               i.total_amount AS totalAmount, i.posted_at AS postedAt,
+               i.remark, i.created_at AS createdAt,
+               (SELECT COUNT(*) FROM eq_spare_issue_item x
+                WHERE x.issue_id = i.id) AS itemCount
+        FROM eq_spare_issue i
+        JOIN erp_equipment e ON e.id = i.equipment_id
+        LEFT JOIN eq_maintenance m ON m.id = i.maintenance_id
+        LEFT JOIN sys_org_unit o ON o.id = i.department_id
+        ORDER BY i.id DESC
+    </select>
+
+    <select id="sparePartCodeCount" resultType="int">
+        SELECT COUNT(*) FROM eq_spare_part
+        WHERE part_code = #{partCode} AND deleted = 0
+    </select>
+
+    <select id="sparePartCategoryId" resultType="java.lang.Long">
+        SELECT id FROM erp_material_category
+        WHERE category_code = 'SPARE_PARTS' AND status = 1
+        LIMIT 1
+    </select>
+
+    <insert id="insertMaterialRow" parameterType="map"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO erp_material
+            (material_code, material_name, specification, category_id,
+             material_type, unit_code, standard_cost, sale_price,
+             safety_stock, status, remark)
+        VALUES
+            (#{materialCode}, #{materialName}, #{specification}, #{categoryId},
+             'AUXILIARY', #{unitCode}, #{referencePrice}, 0,
+             #{safetyStock}, #{status}, #{remark})
+    </insert>
+
+    <insert id="insertSparePartRow" parameterType="map"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO eq_spare_part
+            (part_code, part_name, material_id, spare_type, equipment_type,
+             brand, supplier_id, status, remark)
+        VALUES
+            (#{partCode}, #{partName}, #{materialId}, #{spareType}, #{equipmentType},
+             #{brand}, #{supplierId}, #{status}, #{remark})
+    </insert>
+
+    <update id="updateMaterial">
+        UPDATE erp_material
+        SET material_code = TRIM(#{request.partCode}),
+            material_name = TRIM(#{request.partName}),
+            specification = #{request.specification},
+            unit_code = #{request.unitCode},
+            standard_cost = #{referencePrice},
+            safety_stock = #{safetyStock},
+            status = #{status},
+            remark = #{request.remark}
+        WHERE id = #{materialId}
+    </update>
+
+    <update id="updateSparePart">
+        UPDATE eq_spare_part
+        SET part_code = TRIM(#{request.partCode}),
+            part_name = TRIM(#{request.partName}),
+            spare_type = #{request.spareType},
+            equipment_type = #{request.equipmentType},
+            brand = #{request.brand},
+            supplier_id = #{request.supplierId},
+            status = #{status},
+            remark = #{request.remark}
+        WHERE id = #{id}
+    </update>
+
+    <select id="spareMaterialId" resultType="java.lang.Long">
+        SELECT material_id FROM eq_spare_part
+        WHERE id = #{sparePartId} AND deleted = 0 AND status = 1
+        LIMIT 1
+    </select>
+
+    <select id="materialExists" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM erp_material
+            WHERE id = #{materialId} AND deleted = 0 AND status = 1
+        )
+    </select>
+
+    <select id="warehouseExists" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM erp_warehouse
+            WHERE id = #{warehouseId} AND deleted = 0 AND status = 1
+        )
+    </select>
+
+    <select id="locationBelongsToWarehouse" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM erp_location
+            WHERE id = #{locationId}
+              AND warehouse_id = #{warehouseId}
+              AND status = 1
+        )
+    </select>
+
+    <select id="aggregateSpareCost" resultType="java.math.BigDecimal">
+        SELECT COALESCE(
+            SUM(quantity * unit_cost) / NULLIF(SUM(quantity), 0), 0
+        )
+        FROM inv_stock
+        WHERE material_id = #{materialId}
+          AND warehouse_id = #{warehouseId}
+          AND quantity &gt; 0
+    </select>
+
+    <select id="materialStandardCost" resultType="java.math.BigDecimal">
+        SELECT standard_cost FROM erp_material WHERE id = #{materialId}
+    </select>
+
+    <insert id="insertInboundRow" parameterType="map"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO eq_spare_inbound
+            (inbound_no, inbound_date, source_type, supplier_id, source_no,
+             status, total_amount, remark, created_by)
+        VALUES
+            (#{inboundNo}, #{inboundDate}, #{sourceType}, #{supplierId}, #{sourceNo},
+             'DRAFT', #{totalAmount}, #{remark}, #{userId})
+    </insert>
+
+    <insert id="insertInboundItem">
+        INSERT INTO eq_spare_inbound_item
+            (inbound_id, spare_part_id, warehouse_id, location_id,
+             quantity, unit_cost, remark)
+        VALUES
+            (#{inboundId}, #{sparePartId}, #{warehouseId}, #{locationId},
+             #{quantity}, #{unitCost}, #{remark})
+    </insert>
+
+    <select id="inboundItems" resultType="java.util.LinkedHashMap">
+        SELECT i.id, i.spare_part_id AS sparePartId,
+               i.warehouse_id AS warehouseId, i.location_id AS locationId,
+               i.quantity, i.unit_cost AS unitCost,
+               p.material_id AS materialId
+        FROM eq_spare_inbound_item i
+        JOIN eq_spare_part p ON p.id = i.spare_part_id
+        WHERE i.inbound_id = #{inboundId}
+        ORDER BY i.id
+    </select>
+
+    <select id="lockedInbound" resultType="java.util.LinkedHashMap">
+        SELECT id, inbound_no AS inboundNo, status
+        FROM eq_spare_inbound
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <update id="markInboundPosted">
+        UPDATE eq_spare_inbound
+        SET status = 'POSTED',
+            posted_by = #{userId},
+            posted_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+    </update>
+
+    <update id="cancelInbound">
+        UPDATE eq_spare_inbound SET status = 'CANCELLED' WHERE id = #{id}
+    </update>
+
+    <insert id="insertIssueRow" parameterType="map"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO eq_spare_issue
+            (issue_no, equipment_id, maintenance_id, department_id,
+             issue_date, requester, status, total_amount, remark, created_by)
+        VALUES
+            (#{issueNo}, #{equipmentId}, #{maintenanceId}, #{departmentId},
+             #{issueDate}, #{requester}, 'DRAFT', #{totalAmount}, #{remark}, #{userId})
+    </insert>
+
+    <insert id="insertIssueItem">
+        INSERT INTO eq_spare_issue_item
+            (issue_id, spare_part_id, warehouse_id, quantity, unit_cost, remark)
+        VALUES
+            (#{issueId}, #{sparePartId}, #{warehouseId},
+             #{quantity}, #{unitCost}, #{remark})
+    </insert>
+
+    <select id="issueItems" resultType="java.util.LinkedHashMap">
+        SELECT i.id, i.spare_part_id AS sparePartId,
+               i.warehouse_id AS warehouseId, i.quantity,
+               i.unit_cost AS unitCost, p.material_id AS materialId
+        FROM eq_spare_issue_item i
+        JOIN eq_spare_part p ON p.id = i.spare_part_id
+        WHERE i.issue_id = #{issueId}
+        ORDER BY i.id
+    </select>
+
+    <select id="lockedIssue" resultType="java.util.LinkedHashMap">
+        SELECT id, issue_no AS issueNo,
+               maintenance_id AS maintenanceId,
+               total_amount AS totalAmount, status
+        FROM eq_spare_issue
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <update id="markIssuePosted">
+        UPDATE eq_spare_issue
+        SET status = 'POSTED',
+            posted_by = #{userId},
+            posted_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+    </update>
+
+    <update id="markIssueReversed">
+        UPDATE eq_spare_issue SET status = 'REVERSED' WHERE id = #{id}
+    </update>
+
+    <update id="cancelIssue">
+        UPDATE eq_spare_issue SET status = 'CANCELLED' WHERE id = #{id}
+    </update>
+
+    <select id="issueStockRows" resultType="java.util.LinkedHashMap">
+        SELECT material_id AS materialId, warehouse_id AS warehouseId,
+               location_id AS locationId, batch_no AS batchNo,
+               -SUM(quantity_change) AS quantity,
+               MAX(unit_cost) AS unitCost
+        FROM inv_stock_log
+        WHERE biz_type = 'SPARE_OUT'
+          AND biz_id = #{issueId}
+          AND quantity_change &lt; 0
+        GROUP BY material_id, warehouse_id, location_id, batch_no
+    </select>
+</mapper>
