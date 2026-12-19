@@ -2,85 +2,75 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
-import { listFrom, materialName, money, quantity } from '../utils/erp'
+import TablePagination from '../components/TablePagination.vue'
+import { materialName, money, pageFrom, quantity } from '../utils/erp'
 
 const loading = ref(false)
 const activeTab = ref('balances')
 const keyword = ref('')
 const stocks = ref([])
 const logs = ref([])
+const summary = ref({})
+const stockPage = ref(1)
+const stockPageSize = ref(20)
+const stockTotal = ref(0)
+const logPage = ref(1)
+const logPageSize = ref(20)
+const logTotal = ref(0)
 
-const filteredStocks = computed(() => {
-  const needle = keyword.value.trim().toLowerCase()
-  if (!needle) return stocks.value
-  return stocks.value.filter((row) =>
-    [
-      row.materialCode,
-      row.materialName,
-      row.warehouseName,
-      row.locationCode,
-      row.batchNo,
-    ]
-      .filter(Boolean)
-      .some((value) => String(value).toLowerCase().includes(needle)),
-  )
-})
-
-const filteredLogs = computed(() => {
-  const needle = keyword.value.trim().toLowerCase()
-  if (!needle) return logs.value
-  return logs.value.filter((row) =>
-    [
-      row.bizNo,
-      row.documentNo,
-      row.bizType,
-      row.materialCode,
-      row.materialName,
-      row.warehouseName,
-    ]
-      .filter(Boolean)
-      .some((value) => String(value).toLowerCase().includes(needle)),
-  )
-})
-
-const totalQuantity = computed(() =>
-  stocks.value.reduce((sum, row) => sum + Number(row.quantity ?? row.stockQuantity ?? 0), 0),
+const currentPage = computed(() => (activeTab.value === 'balances' ? stockPage.value : logPage.value))
+const currentPageSize = computed(() =>
+  activeTab.value === 'balances' ? stockPageSize.value : logPageSize.value,
 )
-
-const totalValue = computed(() =>
-  stocks.value.reduce((sum, row) => {
-    const value = row.stockAmount ?? row.stockValue ?? row.inventoryValue
-    if (value != null) return sum + Number(value)
-    return (
-      sum +
-      Number(row.quantity ?? row.stockQuantity ?? 0) *
-        Number(row.unitCost ?? row.averageCost ?? row.costPrice ?? 0)
-    )
-  }, 0),
-)
-
-const warehouseCount = computed(
-  () => new Set(stocks.value.map((row) => row.warehouseId || row.warehouseName).filter(Boolean)).size,
-)
-
-const batchCount = computed(
-  () => new Set(stocks.value.map((row) => row.batchNo || row.batch).filter(Boolean)).size,
+const currentTotal = computed(() =>
+  activeTab.value === 'balances' ? stockTotal.value : logTotal.value,
 )
 
 async function load() {
   loading.value = true
   try {
-    const [balances, history] = await Promise.all([
-      api.get('/erp/inventory'),
-      api.get('/erp/inventory/logs'),
+    const params = new URLSearchParams()
+    if (keyword.value.trim()) params.set('keyword', keyword.value.trim())
+    const stockParams = new URLSearchParams(params)
+    stockParams.set('page', String(stockPage.value))
+    stockParams.set('pageSize', String(stockPageSize.value))
+    const logParams = new URLSearchParams(params)
+    logParams.set('page', String(logPage.value))
+    logParams.set('pageSize', String(logPageSize.value))
+    const [summaryResult, balances, history] = await Promise.all([
+      api.get('/erp/inventory/summary'),
+      api.get(`/erp/inventory?${stockParams}`),
+      api.get(`/erp/inventory/logs?${logParams}`),
     ])
-    stocks.value = listFrom(balances, 'stocks')
-    logs.value = listFrom(history, 'logs')
+    summary.value = summaryResult || {}
+    const stockResult = pageFrom(balances, 'stocks')
+    stocks.value = stockResult.items
+    stockTotal.value = stockResult.total
+    const logResult = pageFrom(history, 'logs')
+    logs.value = logResult.items
+    logTotal.value = logResult.total
   } catch (error) {
     ElMessage.error(error.message)
   } finally {
     loading.value = false
   }
+}
+
+function search() {
+  stockPage.value = 1
+  logPage.value = 1
+  load()
+}
+
+function changePage(next) {
+  if (activeTab.value === 'balances') {
+    stockPage.value = next.page
+    stockPageSize.value = next.pageSize
+  } else {
+    logPage.value = next.page
+    logPageSize.value = next.pageSize
+  }
+  load()
 }
 
 function stockNumber(row, keys) {
@@ -111,22 +101,22 @@ onMounted(load)
     <section class="erp-summary-grid">
       <article class="erp-summary-card">
         <span>库存总量</span>
-        <strong>{{ quantity(totalQuantity) }}</strong>
+        <strong>{{ quantity(summary.totalQuantity) }}</strong>
         <small>跨物料、仓库汇总</small>
       </article>
       <article class="erp-summary-card">
         <span>库存金额</span>
-        <strong>¥ {{ money(totalValue) }}</strong>
+        <strong>¥ {{ money(summary.totalValue) }}</strong>
         <small>按当前成本口径估算</small>
       </article>
       <article class="erp-summary-card">
         <span>有库存仓库</span>
-        <strong>{{ warehouseCount }}</strong>
+        <strong>{{ summary.warehouseCount || 0 }}</strong>
         <small>参与当前库存的仓库</small>
       </article>
       <article class="erp-summary-card">
         <span>批次数量</span>
-        <strong>{{ batchCount }}</strong>
+        <strong>{{ summary.batchCount || 0 }}</strong>
         <small>有批次库存的明细</small>
       </article>
     </section>
@@ -145,15 +135,17 @@ onMounted(load)
               clearable
               placeholder="搜索物料、仓库、库位或批次"
               style="width: 290px"
+              @keyup.enter="search"
+              @clear="search"
             />
-            <el-button @click="load">刷新</el-button>
+            <el-button @click="search">查询</el-button>
           </div>
           <span class="muted" style="font-size: 12px">
-            {{ activeTab === 'balances' ? filteredStocks.length : filteredLogs.length }} 条记录
+            共 {{ currentTotal }} 条记录
           </span>
         </div>
 
-        <el-table v-if="activeTab === 'balances'" :data="filteredStocks">
+        <el-table v-if="activeTab === 'balances'" :data="stocks">
           <el-table-column label="物料" min-width="190">
             <template #default="{ row }">
               <strong>{{ materialName(row) }}</strong>
@@ -204,7 +196,7 @@ onMounted(load)
           </el-table-column>
         </el-table>
 
-        <el-table v-else :data="filteredLogs">
+        <el-table v-else :data="logs">
           <el-table-column label="发生时间" width="165">
             <template #default="{ row }">
               {{ row.bizTime || row.occurredAt || row.createdAt || '—' }}
@@ -239,6 +231,12 @@ onMounted(load)
           </el-table-column>
           <el-table-column prop="remark" label="备注" min-width="150" />
         </el-table>
+        <TablePagination
+          :page="currentPage"
+          :page-size="currentPageSize"
+          :total="currentTotal"
+          @change="changePage"
+        />
       </div>
     </section>
   </div>

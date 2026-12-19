@@ -4,13 +4,22 @@ import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.employee.EmployeeScopeRow;
+import com.feitai.crm.model.employee.EmployeeView;
 import org.apache.ibatis.annotations.Param;
 
 public interface EmployeeMapper {
 
-    List<Map<String, Object>> listEmployees(
+    List<EmployeeView> listEmployees(
+            @Param("keyword") String keyword,
+            @Param("all") boolean all,
+            @Param("selfEmployeeId") Long selfEmployeeId,
+            @Param("orgIds") List<Long> orgIds,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
+
+    long countEmployees(
             @Param("keyword") String keyword,
             @Param("all") boolean all,
             @Param("selfEmployeeId") Long selfEmployeeId,
@@ -64,9 +73,11 @@ public interface EmployeeMapper {
 
     int softDeleteUser(@Param("employeeId") Long employeeId);
 
-    Map<String, Object> findEmployee(@Param("employeeId") Long employeeId);
+    EmployeeView findEmployee(@Param("employeeId") Long employeeId);
 
-    List<Map<String, Object>> findScopes(@Param("userId") Long userId);
+    List<EmployeeScopeRow> findScopes(
+            @Param("userId") Long userId,
+            @Param("permissionCode") String permissionCode);
 
     List<Long> findOrgTreeIds(@Param("grantOrgId") Long grantOrgId);
 
@@ -83,4 +94,10 @@ public interface EmployeeMapper {
     Integer countPosition(@Param("positionId") Long positionId);
 
     Integer countEmployee(@Param("employeeId") Long employeeId);
+
+    Long findPrimaryOrgId(@Param("employeeId") Long employeeId);
+
+    String findEmployeeUsername(@Param("employeeId") Long employeeId);
+
+    List<String> findEmployeePermissionCodes(@Param("employeeId") Long employeeId);
 }

@@ -1,11 +1,11 @@
 package com.feitai.crm.controller;
 
 import java.util.List;
-import java.util.Map;
 
 import javax.validation.Valid;
 
 import com.feitai.crm.dto.ApiDtos;
+import com.feitai.crm.model.permission.PermissionResource;
 import com.feitai.crm.service.PermissionService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,20 +31,20 @@ public class PermissionController {
 
     @GetMapping
     @PreAuthorize("hasAnyAuthority('permission:view','role:view')")
-    public List<Map<String, Object>> list() {
+    public List<PermissionResource> list() {
         return service.list();
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('permission:edit')")
-    public Map<String, Object> create(@Valid @RequestBody ApiDtos.PermissionRequest request) {
+    public PermissionResource create(@Valid @RequestBody ApiDtos.PermissionRequest request) {
         return service.create(request);
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('permission:edit')")
-    public Map<String, Object> update(
+    public PermissionResource update(
             @PathVariable Long id,
             @Valid @RequestBody ApiDtos.PermissionRequest request) {
         return service.update(id, request);

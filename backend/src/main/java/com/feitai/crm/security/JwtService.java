@@ -5,21 +5,22 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.model.security.JwtHeader;
+import com.feitai.crm.model.security.JwtPayload;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 @Service
 public class JwtService {
+
+    private static final String EXAMPLE_SECRET = "replace-with-a-long-random-secret";
 
     private final ObjectMapper objectMapper;
     private final byte[] secret;
@@ -29,23 +30,32 @@ public class JwtService {
             ObjectMapper objectMapper,
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.jwt.expiration-hours:12}") long expirationHours) {
+        if (secret == null || secret.trim().isEmpty()) {
+            throw new IllegalStateException("FEITAI_JWT_SECRET 未配置");
+        }
+        byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (EXAMPLE_SECRET.equals(secret)) {
+            throw new IllegalStateException("FEITAI_JWT_SECRET 不能使用示例占位值");
+        }
+        if (secretBytes.length < 32) {
+            throw new IllegalStateException("FEITAI_JWT_SECRET 长度不能少于 32 字节");
+        }
         this.objectMapper = objectMapper;
-        this.secret = secret.getBytes(StandardCharsets.UTF_8);
+        this.secret = secretBytes;
         this.expirationHours = expirationHours;
     }
 
-    public String issue(Long userId, String username) {
+    public String issue(Long userId, String username, int tokenVersion) {
         try {
-            Map<String, Object> header = new LinkedHashMap<>();
-            header.put("alg", "HS256");
-            header.put("typ", "JWT");
+            JwtHeader header = new JwtHeader("HS256", "JWT");
 
             Instant now = Instant.now();
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("sub", userId);
-            payload.put("username", username);
-            payload.put("iat", now.getEpochSecond());
-            payload.put("exp", now.plus(expirationHours, ChronoUnit.HOURS).getEpochSecond());
+            JwtPayload payload = new JwtPayload(
+                    userId,
+                    username,
+                    tokenVersion,
+                    now.getEpochSecond(),
+                    now.plus(expirationHours, ChronoUnit.HOURS).getEpochSecond());
 
             String unsigned = encode(header) + "." + encode(payload);
             return unsigned + "." + sign(unsigned);
@@ -54,7 +64,7 @@ public class JwtService {
         }
     }
 
-    public Long parseUserId(String token) {
+    public ParsedToken parseToken(String token) {
         try {
             String[] parts = token.split("\\.");
             if (parts.length != 3) {
@@ -68,20 +78,37 @@ public class JwtService {
             }
 
             byte[] decoded = Base64.getUrlDecoder().decode(parts[1]);
-            Map<String, Object> payload = objectMapper.readValue(decoded, new TypeReference<Map<String, Object>>() {
-            });
-            Long userId = Long.valueOf(String.valueOf(payload.get("sub")));
-            long expiresAt = Long.parseLong(String.valueOf(payload.get("exp")));
+            JwtPayload payload = objectMapper.readValue(decoded, JwtPayload.class);
+            Long userId = payload.getSub();
+            long expiresAt = payload.getExp();
             if (Instant.now().getEpochSecond() >= expiresAt) {
                 throw new IllegalArgumentException("expired");
             }
-            return userId;
+            return new ParsedToken(userId, payload.getVer());
         } catch (Exception exception) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "登录已过期，请重新登录");
         }
     }
 
-    private String encode(Map<String, Object> value) throws Exception {
+    public static final class ParsedToken {
+        private final Long userId;
+        private final int tokenVersion;
+
+        public ParsedToken(Long userId, int tokenVersion) {
+            this.userId = userId;
+            this.tokenVersion = tokenVersion;
+        }
+
+        public Long getUserId() {
+            return userId;
+        }
+
+        public int getTokenVersion() {
+            return tokenVersion;
+        }
+    }
+
+    private String encode(Object value) throws Exception {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(objectMapper.writeValueAsBytes(value));
     }

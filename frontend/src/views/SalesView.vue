@@ -4,7 +4,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 import { can } from '../auth'
 import LineItemsEditor from '../components/LineItemsEditor.vue'
-import { displayStatus, listFrom, money, quantity, rowNumber } from '../utils/erp'
+import TablePagination from '../components/TablePagination.vue'
+import {
+  displayStatus,
+  listFrom,
+  money,
+  pageFrom,
+  quantity,
+  rowNumber,
+} from '../utils/erp'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -18,7 +26,27 @@ const returns = ref([])
 const materials = ref([])
 const customers = ref([])
 const warehouses = ref([])
+const salesOrderRefs = ref([])
+const deliveryRefs = ref([])
+const salesOrderRefsLoading = ref(false)
+const deliveryRefsLoading = ref(false)
+const summary = ref({
+  orders: 0,
+  pendingDeliveries: 0,
+  returns: 0,
+})
 const form = reactive(defaultForm())
+const pages = reactive({
+  orders: { page: 1, pageSize: 20, total: 0, keyword: '' },
+  deliveries: { page: 1, pageSize: 20, total: 0, keyword: '' },
+  returns: { page: 1, pageSize: 20, total: 0, keyword: '' },
+})
+
+const tabConfig = {
+  orders: { path: 'orders', rows: orders },
+  deliveries: { path: 'deliveries', rows: deliveries },
+  returns: { path: 'returns', rows: returns },
+}
 
 const currentRows = computed(
   () =>
@@ -28,6 +56,8 @@ const currentRows = computed(
       returns: returns.value,
     })[activeTab.value] || [],
 )
+
+const currentPage = computed(() => pages[activeTab.value])
 
 const dialogTitle = computed(
   () =>
@@ -70,21 +100,38 @@ function dateAfter(days) {
   return date.toISOString().slice(0, 10)
 }
 
+function tabQuery(state) {
+  const params = new URLSearchParams({
+    page: String(state.page),
+    pageSize: String(state.pageSize),
+  })
+  if (state.keyword.trim()) params.set('keyword', state.keyword.trim())
+  return params.toString()
+}
+
+async function loadTab(type = activeTab.value) {
+  const config = tabConfig[type]
+  const state = pages[type]
+  const result = await api.get(`/erp/sales/${config.path}?${tabQuery(state)}`)
+  const page = pageFrom(result, 'items')
+  config.rows.value = page.items
+  state.total = page.total
+  state.page = page.page
+  state.pageSize = page.pageSize
+}
+
 async function load() {
   loading.value = true
   try {
-    const [master, orderList, deliveryList, returnList] = await Promise.all([
+    const [master, summaryResult] = await Promise.all([
       api.get('/erp/master'),
-      api.get('/erp/sales/orders'),
-      api.get('/erp/sales/deliveries'),
-      api.get('/erp/sales/returns'),
+      api.get('/erp/sales/summary'),
     ])
     materials.value = listFrom(master, 'materials')
     customers.value = listFrom(master, 'customers')
     warehouses.value = listFrom(master, 'warehouses')
-    orders.value = listFrom(orderList, 'orders')
-    deliveries.value = listFrom(deliveryList, 'deliveries')
-    returns.value = listFrom(returnList, 'returns')
+    summary.value = summaryResult || summary.value
+    await Promise.all(Object.keys(tabConfig).map((type) => loadTab(type)))
   } catch (error) {
     ElMessage.error(error.message)
   } finally {
@@ -92,23 +139,60 @@ async function load() {
   }
 }
 
+function searchCurrent() {
+  currentPage.value.page = 1
+  loadTab(activeTab.value).catch((error) => ElMessage.error(error.message))
+}
+
+function changePage({ page, pageSize }) {
+  currentPage.value.page = page
+  currentPage.value.pageSize = pageSize
+  loadTab(activeTab.value).catch((error) => ElMessage.error(error.message))
+}
+
+async function loadSalesOrderRefs(keyword = '') {
+  salesOrderRefsLoading.value = true
+  try {
+    const query = keyword.trim() ? `?keyword=${encodeURIComponent(keyword.trim())}` : ''
+    salesOrderRefs.value = await api.get(`/erp/sales/orders/references${query}`)
+  } catch (error) {
+    ElMessage.error(error.message)
+  } finally {
+    salesOrderRefsLoading.value = false
+  }
+}
+
+async function loadDeliveryRefs(keyword = '') {
+  deliveryRefsLoading.value = true
+  try {
+    const query = keyword.trim() ? `?keyword=${encodeURIComponent(keyword.trim())}` : ''
+    deliveryRefs.value = await api.get(`/erp/sales/deliveries/references${query}`)
+  } catch (error) {
+    ElMessage.error(error.message)
+  } finally {
+    deliveryRefsLoading.value = false
+  }
+}
+
 function openCreate(type) {
   dialogType.value = type
   Object.assign(form, defaultForm())
+  if (type === 'delivery') loadSalesOrderRefs()
+  if (type === 'return') loadDeliveryRefs()
   dialogVisible.value = true
 }
 
 function onOrderChanged(orderId) {
   form.items = []
   if (!orderId) return
-  const order = orders.value.find((row) => row.id === orderId)
+  const order = salesOrderRefs.value.find((row) => row.id === orderId)
   form.customerId = order?.customerId || form.customerId
 }
 
 function onDeliveryChanged(deliveryId) {
   form.items = []
   if (!deliveryId) return
-  const delivery = deliveries.value.find((row) => row.id === deliveryId)
+  const delivery = deliveryRefs.value.find((row) => row.id === deliveryId)
   form.customerId = delivery?.customerId || form.customerId
 }
 
@@ -242,17 +326,17 @@ onMounted(load)
     <section class="erp-summary-grid">
       <article class="erp-summary-card">
         <span>销售订单</span>
-        <strong>{{ orders.length }}</strong>
+        <strong>{{ summary.orders }}</strong>
         <small>当前已登记客户订单</small>
       </article>
       <article class="erp-summary-card">
         <span>待出库</span>
-        <strong>{{ deliveries.filter((row) => row.status !== 'POSTED').length }}</strong>
+        <strong>{{ summary.pendingDeliveries }}</strong>
         <small>过账后正式扣减库存</small>
       </article>
       <article class="erp-summary-card">
         <span>销售退货</span>
-        <strong>{{ returns.length }}</strong>
+        <strong>{{ summary.returns }}</strong>
         <small>确认后恢复可用库存</small>
       </article>
       <article class="erp-summary-card">
@@ -275,12 +359,23 @@ onMounted(load)
             <h3 style="margin: 0">
               {{ { orders: '销售订单', deliveries: '销售出库', returns: '销售退货' }[activeTab] }}
             </h3>
-            <span class="muted" style="font-size: 12px">共 {{ currentRows.length }} 张单据</span>
+            <span class="muted" style="font-size: 12px">共 {{ currentPage.total }} 张单据</span>
           </div>
-          <div v-if="can('sales:edit')" class="toolbar">
-            <el-button @click="dialogActions('return')">新建退货</el-button>
-            <el-button @click="dialogActions('delivery')">新建出库</el-button>
-            <el-button type="primary" @click="dialogActions('order')">新建销售订单</el-button>
+          <div class="toolbar">
+            <el-input
+              v-model="currentPage.keyword"
+              clearable
+              placeholder="搜索单据号、客户或状态"
+              style="width: 250px"
+              @keyup.enter="searchCurrent"
+              @clear="searchCurrent"
+            />
+            <el-button @click="searchCurrent">查询</el-button>
+            <template v-if="can('sales:edit')">
+              <el-button @click="dialogActions('return')">新建退货</el-button>
+              <el-button @click="dialogActions('delivery')">新建出库</el-button>
+              <el-button type="primary" @click="dialogActions('order')">新建销售订单</el-button>
+            </template>
           </div>
         </div>
 
@@ -337,6 +432,12 @@ onMounted(load)
             </template>
           </el-table-column>
         </el-table>
+        <TablePagination
+          :page="currentPage.page"
+          :page-size="currentPage.pageSize"
+          :total="currentPage.total"
+          @change="changePage"
+        />
       </div>
     </section>
   </div>
@@ -368,12 +469,15 @@ onMounted(load)
             <el-select
               v-model="form.orderId"
               filterable
+              remote
+              :remote-method="loadSalesOrderRefs"
+              :loading="salesOrderRefsLoading"
               clearable
               style="width: 100%"
               @change="onOrderChanged"
             >
               <el-option
-                v-for="order in orders"
+                v-for="order in salesOrderRefs"
                 :key="order.id"
                 :label="`${rowNumber(order)} · ${partner(order)}`"
                 :value="order.id"
@@ -408,12 +512,15 @@ onMounted(load)
             <el-select
               v-model="form.deliveryId"
               filterable
+              remote
+              :remote-method="loadDeliveryRefs"
+              :loading="deliveryRefsLoading"
               clearable
               style="width: 100%"
               @change="onDeliveryChanged"
             >
               <el-option
-                v-for="delivery in deliveries.filter((row) => row.status === 'POSTED')"
+                v-for="delivery in deliveryRefs"
                 :key="delivery.id"
                 :label="`${rowNumber(delivery)} · ${partner(delivery)}`"
                 :value="delivery.id"

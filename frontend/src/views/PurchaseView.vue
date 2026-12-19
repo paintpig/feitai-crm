@@ -4,7 +4,16 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 import { can } from '../auth'
 import LineItemsEditor from '../components/LineItemsEditor.vue'
-import { displayStatus, listFrom, materialName, money, quantity, rowNumber } from '../utils/erp'
+import TablePagination from '../components/TablePagination.vue'
+import {
+  displayStatus,
+  listFrom,
+  materialName,
+  money,
+  pageFrom,
+  quantity,
+  rowNumber,
+} from '../utils/erp'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -18,7 +27,25 @@ const receipts = ref([])
 const materials = ref([])
 const suppliers = ref([])
 const warehouses = ref([])
+const purchaseOrderRefs = ref([])
+const purchaseOrderLoading = ref(false)
+const summary = ref({
+  requisitions: 0,
+  orders: 0,
+  pendingReceipts: 0,
+})
 const form = reactive(defaultForm())
+const pages = reactive({
+  requisitions: { page: 1, pageSize: 20, total: 0, keyword: '' },
+  orders: { page: 1, pageSize: 20, total: 0, keyword: '' },
+  receipts: { page: 1, pageSize: 20, total: 0, keyword: '' },
+})
+
+const tabConfig = {
+  requisitions: { path: 'requisitions', rows: requisitions },
+  orders: { path: 'orders', rows: orders },
+  receipts: { path: 'receipts', rows: receipts },
+}
 
 const currentRows = computed(
   () =>
@@ -29,6 +56,8 @@ const currentRows = computed(
     })[activeTab.value] || [],
 )
 
+const currentPage = computed(() => pages[activeTab.value])
+
 const dialogTitle = computed(
   () =>
     ({
@@ -38,7 +67,9 @@ const dialogTitle = computed(
     })[dialogType.value],
 )
 
-const selectedOrder = computed(() => orders.value.find((row) => row.id === form.orderId))
+const selectedOrder = computed(() =>
+  purchaseOrderRefs.value.find((row) => row.id === form.orderId),
+)
 const rules = computed(() => ({
   supplierId:
     dialogType.value === 'order' ? [{ required: true, message: '请选择供应商', trigger: 'change' }] : [],
@@ -70,25 +101,65 @@ function dateAfter(days) {
   return day.toISOString().slice(0, 10)
 }
 
+function tabQuery(state) {
+  const params = new URLSearchParams({
+    page: String(state.page),
+    pageSize: String(state.pageSize),
+  })
+  if (state.keyword.trim()) params.set('keyword', state.keyword.trim())
+  return params.toString()
+}
+
+async function loadTab(type = activeTab.value) {
+  const config = tabConfig[type]
+  const state = pages[type]
+  const result = await api.get(`/erp/purchase/${config.path}?${tabQuery(state)}`)
+  const page = pageFrom(result, 'items')
+  config.rows.value = page.items
+  state.total = page.total
+  state.page = page.page
+  state.pageSize = page.pageSize
+}
+
 async function load() {
   loading.value = true
   try {
-    const [master, requisitionList, orderList, receiptList] = await Promise.all([
+    const [master, summaryResult] = await Promise.all([
       api.get('/erp/master'),
-      api.get('/erp/purchase/requisitions'),
-      api.get('/erp/purchase/orders'),
-      api.get('/erp/purchase/receipts'),
+      api.get('/erp/purchase/summary'),
     ])
     materials.value = listFrom(master, 'materials')
     suppliers.value = listFrom(master, 'suppliers')
     warehouses.value = listFrom(master, 'warehouses')
-    requisitions.value = listFrom(requisitionList, 'requisitions')
-    orders.value = listFrom(orderList, 'orders')
-    receipts.value = listFrom(receiptList, 'receipts')
+    summary.value = summaryResult || summary.value
+    await Promise.all(Object.keys(tabConfig).map((type) => loadTab(type)))
   } catch (error) {
     ElMessage.error(error.message)
   } finally {
     loading.value = false
+  }
+}
+
+function searchCurrent() {
+  currentPage.value.page = 1
+  loadTab(activeTab.value).catch((error) => ElMessage.error(error.message))
+}
+
+function changePage({ page, pageSize }) {
+  currentPage.value.page = page
+  currentPage.value.pageSize = pageSize
+  loadTab(activeTab.value).catch((error) => ElMessage.error(error.message))
+}
+
+async function loadPurchaseOrderRefs(keyword = '') {
+  purchaseOrderLoading.value = true
+  try {
+    const query = keyword.trim() ? `?keyword=${encodeURIComponent(keyword.trim())}` : ''
+    purchaseOrderRefs.value = await api.get(`/erp/purchase/orders/references${query}`)
+  } catch (error) {
+    ElMessage.error(error.message)
+  } finally {
+    purchaseOrderLoading.value = false
   }
 }
 
@@ -97,6 +168,7 @@ function openCreate(type) {
   Object.assign(form, defaultForm())
   if (type === 'receipt') {
     form.items = []
+    loadPurchaseOrderRefs()
   }
   dialogVisible.value = true
 }
@@ -225,17 +297,17 @@ onMounted(load)
     <section class="erp-summary-grid">
       <article class="erp-summary-card">
         <span>采购申请</span>
-        <strong>{{ requisitions.length }}</strong>
+        <strong>{{ summary.requisitions }}</strong>
         <small>待归集与执行的需求</small>
       </article>
       <article class="erp-summary-card">
         <span>采购订单</span>
-        <strong>{{ orders.length }}</strong>
+        <strong>{{ summary.orders }}</strong>
         <small>已建立的供应承诺</small>
       </article>
       <article class="erp-summary-card">
         <span>待到货入库</span>
-        <strong>{{ receipts.filter((row) => row.status !== 'POSTED').length }}</strong>
+        <strong>{{ summary.pendingReceipts }}</strong>
         <small>过账后增加可用库存</small>
       </article>
       <article class="erp-summary-card">
@@ -258,12 +330,23 @@ onMounted(load)
             <h3 style="margin: 0">
               {{ { orders: '采购订单', requisitions: '采购申请', receipts: '到货入库' }[activeTab] }}
             </h3>
-            <span class="muted" style="font-size: 12px">共 {{ currentRows.length }} 张单据</span>
+            <span class="muted" style="font-size: 12px">共 {{ currentPage.total }} 张单据</span>
           </div>
-          <div class="toolbar" v-if="can('purchase:edit')">
-            <el-button @click="openCreate('requisition')">新建申请</el-button>
-            <el-button @click="openCreate('receipt')">到货入库</el-button>
-            <el-button type="primary" @click="openCreate('order')">新建采购订单</el-button>
+          <div class="toolbar">
+            <el-input
+              v-model="currentPage.keyword"
+              clearable
+              placeholder="搜索单据号、供应商或状态"
+              style="width: 250px"
+              @keyup.enter="searchCurrent"
+              @clear="searchCurrent"
+            />
+            <el-button @click="searchCurrent">查询</el-button>
+            <template v-if="can('purchase:edit')">
+              <el-button @click="openCreate('requisition')">新建申请</el-button>
+              <el-button @click="openCreate('receipt')">到货入库</el-button>
+              <el-button type="primary" @click="openCreate('order')">新建采购订单</el-button>
+            </template>
           </div>
         </div>
 
@@ -313,6 +396,12 @@ onMounted(load)
             </template>
           </el-table-column>
         </el-table>
+        <TablePagination
+          :page="currentPage.page"
+          :page-size="currentPage.pageSize"
+          :total="currentPage.total"
+          @change="changePage"
+        />
       </div>
     </section>
   </div>
@@ -350,12 +439,15 @@ onMounted(load)
             <el-select
               v-model="form.orderId"
               filterable
+              remote
+              :remote-method="loadPurchaseOrderRefs"
+              :loading="purchaseOrderLoading"
               clearable
               style="width: 100%"
               @change="onOrderChanged"
             >
               <el-option
-                v-for="order in orders"
+                v-for="order in purchaseOrderRefs"
                 :key="order.id"
                 :label="`${rowNumber(order)} · ${partner(order)}`"
                 :value="order.id"

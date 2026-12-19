@@ -9,8 +9,8 @@ const route = useRoute()
 const formRef = ref()
 const submitting = ref(false)
 const form = reactive({
-  username: 'admin',
-  password: 'Admin@123456',
+  username: '',
+  password: '',
 })
 
 const rules = {
@@ -22,9 +22,9 @@ async function submit() {
   await formRef.value.validate()
   submitting.value = true
   try {
-    await login(form.username, form.password)
+    const user = await login(form.username, form.password)
     ElMessage.success('登录成功')
-    router.replace(route.query.redirect || '/dashboard')
+    router.replace(user.mustChangePassword ? '/change-password' : route.query.redirect || '/dashboard')
   } catch (error) {
     ElMessage.error(error.message)
   } finally {
@@ -81,11 +81,6 @@ async function submit() {
           进入飞泰管理平台
         </el-button>
       </el-form>
-
-      <div class="demo-account">
-        <span>本地初始账号</span>
-        <code>admin / Admin@123456</code>
-      </div>
     </section>
   </main>
 </template>

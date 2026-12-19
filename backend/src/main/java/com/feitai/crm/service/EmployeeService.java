@@ -4,12 +4,16 @@ import java.sql.Date;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.common.PageParams;
+import com.feitai.crm.common.PageResult;
 import com.feitai.crm.dto.ApiDtos;
 import com.feitai.crm.mapper.EmployeeMapper;
+import com.feitai.crm.model.employee.EmployeeScopeRow;
+import com.feitai.crm.model.employee.EmployeeView;
 import com.feitai.crm.security.CurrentUser;
+import com.feitai.crm.security.PasswordPolicy;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,29 +25,49 @@ public class EmployeeService {
 
     private final EmployeeMapper employeeMapper;
     private final PasswordEncoder passwordEncoder;
+    private final AuthorizationCacheService authorizationCache;
 
-    public EmployeeService(EmployeeMapper employeeMapper, PasswordEncoder passwordEncoder) {
+    public EmployeeService(
+            EmployeeMapper employeeMapper,
+            PasswordEncoder passwordEncoder,
+            AuthorizationCacheService authorizationCache) {
         this.employeeMapper = employeeMapper;
         this.passwordEncoder = passwordEncoder;
+        this.authorizationCache = authorizationCache;
     }
 
-    public List<Map<String, Object>> list(String keyword, CurrentUser currentUser) {
-        ScopeContext scope = loadScope(currentUser);
+    public PageResult<EmployeeView> list(
+            String keyword,
+            Integer requestedPage,
+            Integer requestedPageSize,
+            CurrentUser currentUser) {
+        int page = PageParams.page(requestedPage);
+        int pageSize = PageParams.pageSize(requestedPageSize);
+        ScopeContext scope = loadScope(currentUser, "employee:view");
         if (!scope.all && scope.orgIds.isEmpty() && !scope.selfOnly) {
-            return Collections.emptyList();
+            return new PageResult<>(Collections.emptyList(), 0, page, pageSize);
         }
 
         Long selfEmployeeId = scope.selfOnly ? currentUser.employeeId : null;
         if (!scope.all && scope.orgIds.isEmpty() && selfEmployeeId == null) {
-            return Collections.emptyList();
+            return new PageResult<>(Collections.emptyList(), 0, page, pageSize);
         }
         String search = StringUtils.hasText(keyword) ? "%" + keyword.trim() + "%" : null;
-        return employeeMapper.listEmployees(search, scope.all, selfEmployeeId, scope.orgIds);
+        long total = employeeMapper.countEmployees(search, scope.all, selfEmployeeId, scope.orgIds);
+        List<EmployeeView> items = employeeMapper.listEmployees(
+                search,
+                scope.all,
+                selfEmployeeId,
+                scope.orgIds,
+                PageParams.offset(page, pageSize),
+                pageSize);
+        return new PageResult<>(items, total, page, pageSize);
     }
 
     @Transactional
-    public Map<String, Object> create(ApiDtos.EmployeeRequest request) {
+    public EmployeeView create(ApiDtos.EmployeeRequest request, CurrentUser currentUser) {
         validateReferences(request.orgId, request.positionId, null);
+        requireWriteScope(currentUser, request.orgId);
         employeeMapper.insertEmployee(
                 request.employeeNo.trim(),
                 request.fullName.trim(),
@@ -57,21 +81,30 @@ public class EmployeeService {
         createAssignment(employeeId, request);
 
         if (StringUtils.hasText(request.username)) {
-            if (!StringUtils.hasText(request.initialPassword) || request.initialPassword.length() < 8) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "创建登录账号时初始密码至少 8 位");
-            }
+            requireInitialPassword(request.initialPassword);
             employeeMapper.insertUser(
                     employeeId,
                     request.username.trim(),
                     passwordEncoder.encode(request.initialPassword),
                     request.accountStatus == null ? 1 : request.accountStatus);
         }
+        authorizationCache.invalidateAllAfterCommit();
         return get(employeeId);
     }
 
     @Transactional
-    public Map<String, Object> update(Long employeeId, ApiDtos.EmployeeRequest request) {
+    public EmployeeView update(
+            Long employeeId,
+            ApiDtos.EmployeeRequest request,
+            CurrentUser currentUser) {
+        Long existingOrgId = employeeMapper.findPrimaryOrgId(employeeId);
+        if (existingOrgId == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "员工不存在或缺少主组织");
+        }
+        requireWriteScope(currentUser, existingOrgId);
+        requireTargetWithinCapability(employeeId, currentUser);
         validateReferences(request.orgId, request.positionId, employeeId);
+        requireWriteScope(currentUser, request.orgId);
         if (employeeMapper.updateEmployee(
                 employeeId,
                 request.employeeNo.trim(),
@@ -101,40 +134,46 @@ public class EmployeeService {
                     request.username,
                     request.accountStatus);
         } else if (StringUtils.hasText(request.username)) {
-            if (!StringUtils.hasText(request.initialPassword) || request.initialPassword.length() < 8) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "创建登录账号时初始密码至少 8 位");
-            }
+            requireInitialPassword(request.initialPassword);
             employeeMapper.insertUser(
                     employeeId,
                     request.username.trim(),
                     passwordEncoder.encode(request.initialPassword),
                     request.accountStatus == null ? 1 : request.accountStatus);
         }
+        authorizationCache.invalidateAllAfterCommit();
         return get(employeeId);
     }
 
     @Transactional
-    public void delete(Long employeeId) {
+    public void delete(Long employeeId, CurrentUser currentUser) {
+        Long existingOrgId = employeeMapper.findPrimaryOrgId(employeeId);
+        if (existingOrgId == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "员工不存在或缺少主组织");
+        }
+        requireWriteScope(currentUser, existingOrgId);
+        requireTargetWithinCapability(employeeId, currentUser);
         if (employeeMapper.softDeleteEmployee(employeeId) == 0) {
             throw new ApiException(HttpStatus.NOT_FOUND, "员工不存在");
         }
         employeeMapper.softDeleteAssignments(employeeId);
         employeeMapper.softDeleteUser(employeeId);
+        authorizationCache.invalidateAllAfterCommit();
     }
 
-    private Map<String, Object> get(Long employeeId) {
-        Map<String, Object> row = employeeMapper.findEmployee(employeeId);
+    private EmployeeView get(Long employeeId) {
+        EmployeeView row = employeeMapper.findEmployee(employeeId);
         if (row == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "员工不存在");
         }
         return row;
     }
 
-    private ScopeContext loadScope(CurrentUser user) {
-        List<Map<String, Object>> grants = employeeMapper.findScopes(user.userId);
+    private ScopeContext loadScope(CurrentUser user, String permissionCode) {
+        List<EmployeeScopeRow> grants = employeeMapper.findScopes(user.userId, permissionCode);
         ScopeContext scope = new ScopeContext();
-        for (Map<String, Object> grant : grants) {
-            String type = String.valueOf(grant.get("dataScopeType"));
+        for (EmployeeScopeRow grant : grants) {
+            String type = grant.getDataScopeType();
             if ("ALL".equals(type)) {
                 scope.all = true;
                 return scope;
@@ -143,16 +182,36 @@ public class EmployeeService {
                 scope.selfOnly = true;
                 continue;
             }
-            Long grantOrgId = nullableLongValue(grant.get("grantOrgId"));
+            Long grantOrgId = grant.getGrantOrgId();
             if ("ORG".equals(type) && grantOrgId != null) {
                 scope.orgIds.add(grantOrgId);
             } else if ("ORG_TREE".equals(type) && grantOrgId != null) {
                 scope.orgIds.addAll(employeeMapper.findOrgTreeIds(grantOrgId));
             } else if ("CUSTOM".equals(type)) {
-                scope.orgIds.addAll(employeeMapper.findCustomOrgIds(((Number) grant.get("id")).longValue()));
+                scope.orgIds.addAll(employeeMapper.findCustomOrgIds(grant.getId()));
             }
         }
         return scope;
+    }
+
+    private void requireWriteScope(CurrentUser user, Long orgId) {
+        ScopeContext scope = loadScope(user, "employee:edit");
+        if (orgId == null || (!scope.all && !scope.orgIds.contains(orgId))) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "不能维护当前组织范围内的员工");
+        }
+    }
+
+    private void requireTargetWithinCapability(Long employeeId, CurrentUser user) {
+        if (user.roles.contains("SUPER_ADMIN")) {
+            return;
+        }
+        if ("admin".equals(employeeMapper.findEmployeeUsername(employeeId))) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "不能修改系统引导管理员账号");
+        }
+        List<String> targetPermissions = employeeMapper.findEmployeePermissionCodes(employeeId);
+        if (!user.permissions.containsAll(targetPermissions)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "不能修改权限高于当前账号的员工账号");
+        }
     }
 
     private void createAssignment(Long employeeId, ApiDtos.EmployeeRequest request) {
@@ -161,6 +220,15 @@ public class EmployeeService {
                 request.orgId,
                 request.positionId,
                 request.managerEmployeeId);
+    }
+
+    private void requireInitialPassword(String password) {
+        if (!StringUtils.hasText(password) || !PasswordPolicy.hasValidLength(password)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "创建登录账号时初始密码长度必须为 12-72 位");
+        }
+        if (PasswordPolicy.isLegacyDefault(password)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "初始密码不能使用历史默认密码");
+        }
     }
 
     private void validateReferences(Long orgId, Long positionId, Long employeeId) {
@@ -190,10 +258,6 @@ public class EmployeeService {
             return null;
         }
         return Date.valueOf(value);
-    }
-
-    private Long nullableLongValue(Object value) {
-        return value == null ? null : ((Number) value).longValue();
     }
 
     private class ScopeContext {

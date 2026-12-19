@@ -1,28 +1,33 @@
 package com.feitai.crm.service;
 
 import java.util.List;
-import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
 import com.feitai.crm.dto.ApiDtos;
 import com.feitai.crm.mapper.PermissionMapper;
+import com.feitai.crm.model.permission.PermissionResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PermissionService {
 
     private final PermissionMapper permissionMapper;
+    private final AuthorizationCacheService authorizationCache;
 
-    public PermissionService(PermissionMapper permissionMapper) {
+    public PermissionService(
+            PermissionMapper permissionMapper,
+            AuthorizationCacheService authorizationCache) {
         this.permissionMapper = permissionMapper;
+        this.authorizationCache = authorizationCache;
     }
 
-    public List<Map<String, Object>> list() {
+    public List<PermissionResource> list() {
         return permissionMapper.list();
     }
 
-    public Map<String, Object> create(ApiDtos.PermissionRequest request) {
+    public PermissionResource create(ApiDtos.PermissionRequest request) {
         validateParent(request.parentId);
         permissionMapper.insert(
                 request.parentId == null ? 0L : request.parentId,
@@ -37,10 +42,11 @@ public class PermissionService {
                 request.sortNo == null ? 0 : request.sortNo,
                 request.visible == null ? 1 : request.visible,
                 request.status == null ? 1 : request.status);
+        authorizationCache.invalidateAllAfterCommit();
         return findByCode(request.permissionCode.trim());
     }
 
-    public Map<String, Object> update(Long id, ApiDtos.PermissionRequest request) {
+    public PermissionResource update(Long id, ApiDtos.PermissionRequest request) {
         get(id);
         validateParent(request.parentId);
         if (request.parentId != null && request.parentId.equals(id)) {
@@ -60,9 +66,11 @@ public class PermissionService {
                 request.sortNo == null ? 0 : request.sortNo,
                 request.visible == null ? 1 : request.visible,
                 request.status == null ? 1 : request.status);
+        authorizationCache.invalidateAllAfterCommit();
         return get(id);
     }
 
+    @Transactional
     public void delete(Long id) {
         get(id);
         Integer children = permissionMapper.countChildren(id);
@@ -71,6 +79,7 @@ public class PermissionService {
         }
         permissionMapper.softDeleteRolePermissions(id);
         permissionMapper.softDelete(id);
+        authorizationCache.invalidateAllAfterCommit();
     }
 
     private void validateParent(Long parentId) {
@@ -82,7 +91,7 @@ public class PermissionService {
         }
     }
 
-    private Map<String, Object> findByCode(String code) {
+    private PermissionResource findByCode(String code) {
         Long id = permissionMapper.findIdByCode(code);
         if (id == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "权限资源不存在");
@@ -90,8 +99,8 @@ public class PermissionService {
         return get(id);
     }
 
-    private Map<String, Object> get(Long id) {
-        Map<String, Object> row = permissionMapper.find(id);
+    private PermissionResource get(Long id) {
+        PermissionResource row = permissionMapper.find(id);
         if (row == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "权限资源不存在");
         }

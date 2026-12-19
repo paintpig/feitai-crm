@@ -1,15 +1,16 @@
 package com.feitai.crm.mapper;
 
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.organization.OrganizationPath;
+import com.feitai.crm.model.organization.OrganizationView;
 import org.apache.ibatis.annotations.Param;
 
 public interface OrganizationMapper {
 
-    List<Map<String, Object>> list();
+    List<OrganizationView> list();
 
-    Map<String, Object> find(@Param("id") Long id);
+    OrganizationView find(@Param("id") Long id);
 
     int insert(
             @Param("parentId") Long parentId,
@@ -24,7 +25,7 @@ public interface OrganizationMapper {
 
     String findTreePath(@Param("id") Long id);
 
-    Map<String, Object> findPathAndLevel(@Param("id") Long id);
+    OrganizationPath findPathAndLevel(@Param("id") Long id);
 
     int update(
             @Param("id") Long id,

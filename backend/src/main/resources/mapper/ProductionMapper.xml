@@ -4,7 +4,7 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.feitai.crm.mapper.ProductionMapper">
 
-    <select id="workOrders" resultType="java.util.LinkedHashMap">
+    <sql id="workOrderView">
         SELECT w.id, w.work_order_no AS workOrderNo, w.product_id AS productId,
                m.material_code AS productCode, m.material_name AS productName,
                w.bom_id AS bomId, b.bom_code AS bomCode,
@@ -12,21 +12,70 @@
                w.start_date AS startDate, w.due_date AS dueDate, w.priority, w.status,
                w.default_warehouse_id AS warehouseId, wh.warehouse_name AS warehouseName,
                w.remark, w.created_at AS createdAt,
-               (SELECT COUNT(*) FROM mo_bom_snapshot s WHERE s.work_order_id = w.id) AS materialCount,
-               (SELECT COUNT(*) FROM mo_bom_snapshot s WHERE s.work_order_id = w.id
-                    AND s.issued_quantity &lt; s.required_quantity) AS shortageMaterialCount
+               COALESCE(s.material_count, 0) AS materialCount,
+               COALESCE(s.shortage_material_count, 0) AS shortageMaterialCount,
+               COALESCE(r.reported_quantity, 0) AS reportedQuantity
         FROM mo_work_order w
         JOIN erp_material m ON m.id = w.product_id
         JOIN erp_bom b ON b.id = w.bom_id
         JOIN erp_warehouse wh ON wh.id = w.default_warehouse_id
+        LEFT JOIN (
+            SELECT work_order_id,
+                   COUNT(*) AS material_count,
+                   SUM(CASE
+                       WHEN issued_quantity &lt; required_quantity THEN 1
+                       ELSE 0
+                   END) AS shortage_material_count
+            FROM mo_bom_snapshot
+            GROUP BY work_order_id
+        ) s ON s.work_order_id = w.id
+        LEFT JOIN (
+            SELECT work_order_id, MAX(process_total) AS reported_quantity
+            FROM (
+                SELECT work_order_id, process_name, SUM(good_quantity) AS process_total
+                FROM mo_process_report
+                GROUP BY work_order_id, process_name
+            ) process_totals
+            GROUP BY work_order_id
+        ) r ON r.work_order_id = w.id
+    </sql>
+
+    <select id="workOrders" resultType="com.feitai.crm.model.production.WorkOrderView">
+        <include refid="workOrderView"/>
+        <if test="keyword != null">
+            WHERE w.work_order_no LIKE #{keyword}
+               OR m.material_code LIKE #{keyword}
+               OR m.material_name LIKE #{keyword}
+        </if>
         ORDER BY w.id DESC
+        LIMIT #{offset}, #{pageSize}
     </select>
 
-    <select id="countByStatus" resultType="java.lang.Long">
-        SELECT COUNT(*) FROM mo_work_order WHERE status = #{status}
+    <select id="countWorkOrders" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM mo_work_order w
+        JOIN erp_material m ON m.id = w.product_id
+        <if test="keyword != null">
+            WHERE w.work_order_no LIKE #{keyword}
+               OR m.material_code LIKE #{keyword}
+               OR m.material_name LIKE #{keyword}
+        </if>
     </select>
 
-    <select id="materials" resultType="java.util.LinkedHashMap">
+    <select id="statusSummary" resultType="com.feitai.crm.model.production.ProductionSummary">
+        SELECT COALESCE(SUM(CASE WHEN status = 'DRAFT' THEN 1 ELSE 0 END), 0) AS draft,
+               COALESCE(SUM(CASE WHEN status = 'RELEASED' THEN 1 ELSE 0 END), 0) AS released,
+               COALESCE(SUM(CASE WHEN status = 'IN_PROGRESS' THEN 1 ELSE 0 END), 0) AS inProgress,
+               COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed
+        FROM mo_work_order
+    </select>
+
+    <select id="workOrder" resultType="com.feitai.crm.model.production.WorkOrderView">
+        <include refid="workOrderView"/>
+        WHERE w.id = #{id}
+    </select>
+
+    <select id="materials" resultType="com.feitai.crm.model.production.ProductionMaterial">
         SELECT s.id, s.material_id AS materialId, m.material_code AS materialCode,
                m.material_name AS materialName, m.unit_code AS unitCode,
                s.required_quantity AS requiredQuantity,
@@ -37,7 +86,7 @@
         WHERE s.work_order_id = #{workOrderId} ORDER BY m.material_code
     </select>
 
-    <select id="reports" resultType="java.util.LinkedHashMap">
+    <select id="reports" resultType="com.feitai.crm.model.production.ProductionReport">
         SELECT id, process_name AS processName, report_date AS reportDate,
                good_quantity AS goodQuantity, defect_quantity AS defectQuantity, remark
         FROM mo_process_report WHERE work_order_id = #{workOrderId} ORDER BY id DESC
@@ -61,7 +110,7 @@
         SELECT id FROM mo_work_order WHERE work_order_no = #{workOrderNo}
     </select>
 
-    <select id="bomSnapshotSource" resultType="java.util.LinkedHashMap">
+    <select id="bomSnapshotSource" resultType="com.feitai.crm.model.production.BomSnapshotSource">
         SELECT i.material_id AS materialId, i.quantity, i.loss_rate AS lossRate,
                m.standard_cost AS standardCost
         FROM erp_bom_item i JOIN erp_material m ON m.id = i.material_id
@@ -74,7 +123,7 @@
         VALUES (#{workOrderId}, #{materialId}, #{requiredQuantity}, 0, #{unitCost})
     </insert>
 
-    <select id="lockedOrder" resultType="java.util.LinkedHashMap">
+    <select id="lockedOrder" resultType="com.feitai.crm.model.production.ProductionWorkOrderLock">
         SELECT id, product_id AS productId, planned_quantity AS plannedQuantity,
                completed_quantity AS completedQuantity,
                default_warehouse_id AS warehouseId, status
@@ -87,7 +136,7 @@
         WHERE id = #{id}
     </update>
 
-    <select id="outstandingMaterials" resultType="java.util.LinkedHashMap">
+    <select id="outstandingMaterials" resultType="com.feitai.crm.model.production.ProductionOutstandingMaterial">
         SELECT id, material_id AS materialId,
                (required_quantity - issued_quantity) AS quantity, unit_cost AS unitCost
         FROM mo_bom_snapshot
@@ -121,8 +170,13 @@
     </update>
 
     <select id="reportedGoodQuantity" resultType="java.math.BigDecimal">
-        SELECT COALESCE(SUM(good_quantity), 0)
-        FROM mo_process_report WHERE work_order_id = #{workOrderId}
+        SELECT COALESCE(MAX(process_total), 0)
+        FROM (
+            SELECT process_name, SUM(good_quantity) AS process_total
+            FROM mo_process_report
+            WHERE work_order_id = #{workOrderId}
+            GROUP BY process_name
+        ) process_totals
     </select>
 
     <insert id="insertReport">

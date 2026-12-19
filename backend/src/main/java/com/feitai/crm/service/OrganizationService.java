@@ -1,11 +1,12 @@
 package com.feitai.crm.service;
 
 import java.util.List;
-import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
 import com.feitai.crm.dto.ApiDtos;
 import com.feitai.crm.mapper.OrganizationMapper;
+import com.feitai.crm.model.organization.OrganizationPath;
+import com.feitai.crm.model.organization.OrganizationView;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,12 +20,12 @@ public class OrganizationService {
         this.organizationMapper = organizationMapper;
     }
 
-    public List<Map<String, Object>> list() {
+    public List<OrganizationView> list() {
         return organizationMapper.list();
     }
 
     @Transactional
-    public Map<String, Object> create(ApiDtos.OrgUnitRequest request) {
+    public OrganizationView create(ApiDtos.OrgUnitRequest request) {
         validateParent(request.parentId);
         organizationMapper.insert(
                 request.parentId == null ? 0L : request.parentId,
@@ -40,14 +41,14 @@ public class OrganizationService {
     }
 
     @Transactional
-    public Map<String, Object> update(Long id, ApiDtos.OrgUnitRequest request) {
-        Map<String, Object> current = get(id);
+    public OrganizationView update(Long id, ApiDtos.OrgUnitRequest request) {
+        OrganizationView current = get(id);
         long newParentId = request.parentId == null ? 0L : request.parentId;
         if (newParentId == id) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "组织不能设置自己为上级");
         }
         validateParent(newParentId);
-        String oldPath = String.valueOf(current.get("treePath"));
+        String oldPath = current.getTreePath();
         if (newParentId > 0) {
             String parentPath = organizationMapper.findTreePath(newParentId);
             if (parentPath != null && parentPath.startsWith(oldPath)) {
@@ -65,12 +66,12 @@ public class OrganizationService {
                 request.sortNo == null ? 0 : request.sortNo,
                 request.status == null ? 1 : request.status);
         refreshSelfPath(id, newParentId);
-        Map<String, Object> updated = get(id);
-        String newPath = String.valueOf(updated.get("treePath"));
+        OrganizationView updated = get(id);
+        String newPath = updated.getTreePath();
 
         if (!newPath.equals(oldPath)) {
-            Integer oldLevel = ((Number) current.get("levelNo")).intValue();
-            Integer newLevel = ((Number) updated.get("levelNo")).intValue();
+            Integer oldLevel = current.getLevelNo();
+            Integer newLevel = updated.getLevelNo();
             int delta = newLevel - oldLevel;
             organizationMapper.updateDescendantPaths(
                     newPath,
@@ -95,8 +96,8 @@ public class OrganizationService {
         organizationMapper.softDelete(id);
     }
 
-    private Map<String, Object> get(Long id) {
-        Map<String, Object> row = organizationMapper.find(id);
+    private OrganizationView get(Long id) {
+        OrganizationView row = organizationMapper.find(id);
         if (row == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "组织不存在");
         }
@@ -107,12 +108,12 @@ public class OrganizationService {
         String prefix = "/";
         int level = 1;
         if (parentId != null && parentId > 0) {
-            Map<String, Object> parent = organizationMapper.findPathAndLevel(parentId);
+            OrganizationPath parent = organizationMapper.findPathAndLevel(parentId);
             if (parent == null) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "上级组织不存在");
             }
-            prefix = String.valueOf(parent.get("treePath"));
-            level = ((Number) parent.get("levelNo")).intValue() + 1;
+            prefix = parent.getTreePath();
+            level = parent.getLevelNo() + 1;
         }
         organizationMapper.updateSelfPath(id, prefix + id + "/", level);
     }

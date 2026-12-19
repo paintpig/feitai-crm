@@ -7,6 +7,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.feitai.crm.security.JwtAuthenticationFilter;
+import com.feitai.crm.security.PasswordChangeRequiredFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -47,6 +48,7 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationFilter jwtFilter,
+            PasswordChangeRequiredFilter passwordChangeRequiredFilter,
             ObjectMapper objectMapper) throws Exception {
         http
                 .csrf().disable()
@@ -63,6 +65,7 @@ public class SecurityConfig {
                 .accessDeniedHandler((request, response, exception) -> writeError(
                         response, objectMapper, 403, "当前账号没有访问权限"));
         http.addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+        http.addFilterAfter(passwordChangeRequiredFilter, JwtAuthenticationFilter.class);
         return http.build();
     }
 

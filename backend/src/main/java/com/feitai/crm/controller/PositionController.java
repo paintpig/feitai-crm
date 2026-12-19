@@ -1,11 +1,11 @@
 package com.feitai.crm.controller;
 
 import java.util.List;
-import java.util.Map;
 
 import javax.validation.Valid;
 
 import com.feitai.crm.dto.ApiDtos;
+import com.feitai.crm.model.position.PositionView;
 import com.feitai.crm.service.PositionService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,20 +31,20 @@ public class PositionController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('position:view')")
-    public List<Map<String, Object>> list() {
+    public List<PositionView> list() {
         return service.list();
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('position:edit')")
-    public Map<String, Object> create(@Valid @RequestBody ApiDtos.PositionRequest request) {
+    public PositionView create(@Valid @RequestBody ApiDtos.PositionRequest request) {
         return service.create(request);
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('position:edit')")
-    public Map<String, Object> update(
+    public PositionView update(
             @PathVariable Long id,
             @Valid @RequestBody ApiDtos.PositionRequest request) {
         return service.update(id, request);

@@ -967,20 +967,8 @@ code,
   margin-top: 8px;
 }
 
-.demo-account {
-  margin-top: 26px;
-  padding: 12px 14px;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px dashed #c7dcee;
-  border-radius: 10px;
-  color: #70859a;
-  font-size: 11px;
-}
-
-.demo-account code {
-  color: #1d5b96;
+.secondary-action {
+  margin-left: 0;
 }
 
 .el-table {

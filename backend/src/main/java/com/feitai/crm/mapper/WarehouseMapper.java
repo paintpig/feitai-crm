@@ -3,11 +3,26 @@ package com.feitai.crm.mapper;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Timestamp;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.model.warehouse.WarehouseAdjustment;
+import com.feitai.crm.model.warehouse.WarehouseAdjustmentItem;
+import com.feitai.crm.model.warehouse.WarehouseBalance;
+import com.feitai.crm.model.warehouse.WarehouseBalanceOption;
+import com.feitai.crm.model.warehouse.WarehouseCheck;
+import com.feitai.crm.model.warehouse.WarehouseCheckDetail;
+import com.feitai.crm.model.warehouse.WarehouseCheckItem;
+import com.feitai.crm.model.warehouse.WarehouseCheckStock;
+import com.feitai.crm.model.warehouse.WarehouseCheckUnitTotal;
+import com.feitai.crm.model.warehouse.WarehouseFreeze;
+import com.feitai.crm.model.warehouse.WarehouseLocation;
+import com.feitai.crm.model.warehouse.WarehouseOtherIo;
+import com.feitai.crm.model.warehouse.WarehouseOtherIoItem;
+import com.feitai.crm.model.warehouse.WarehouseStockRow;
+import com.feitai.crm.model.warehouse.WarehouseSummary;
+import com.feitai.crm.model.warehouse.WarehouseTransfer;
+import com.feitai.crm.model.warehouse.WarehouseTransferItem;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.springframework.http.HttpStatus;
@@ -15,17 +30,18 @@ import org.springframework.http.HttpStatus;
 @Mapper
 public interface WarehouseMapper {
 
-    long countActiveFreezes();
+    WarehouseSummary summary();
 
-    long countDraftTransfers();
+    long countBalances(@Param("keyword") String keyword);
 
-    long countPendingChecks();
+    List<WarehouseBalance> balances(
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
 
-    long countDraftOtherIo();
+    List<WarehouseBalanceOption> balanceOptions(@Param("keyword") String keyword);
 
-    long countDraftAdjustments();
-
-    List<Map<String, Object>> locations();
+    List<WarehouseLocation> locations();
 
     int locationCodeCount(
             @Param("warehouseId") Long warehouseId,
@@ -36,16 +52,17 @@ public interface WarehouseMapper {
             String locationCode,
             String locationName,
             int status) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("warehouseId", warehouseId);
-        params.put("locationCode", locationCode);
-        params.put("locationName", locationName);
-        params.put("status", status);
+        WarehouseLocation params = WarehouseLocation.builder()
+                .warehouseId(warehouseId)
+                .locationCode(locationCode)
+                .locationName(locationName)
+                .status(status)
+                .build();
         insertLocationRow(params);
-        return generatedId(params);
+        return generatedId(params.getId());
     }
 
-    int insertLocationRow(Map<String, Object> params);
+    int insertLocationRow(WarehouseLocation params);
 
     Long locationWarehouseId(@Param("id") Long id);
 
@@ -63,7 +80,14 @@ public interface WarehouseMapper {
             @Param("locationName") String locationName,
             @Param("status") int status);
 
-    List<Map<String, Object>> freezes();
+    long countFreezes(@Param("keyword") String keyword);
+
+    List<WarehouseFreeze> freezes(
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
+
+    WarehouseFreeze freezeById(@Param("id") Long id);
 
     int increaseLockedQuantity(
             @Param("stockId") Long stockId,
@@ -81,25 +105,26 @@ public interface WarehouseMapper {
             String sourceNo,
             String remark,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("freezeNo", freezeNo);
-        params.put("stockId", stockId);
-        params.put("materialId", materialId);
-        params.put("warehouseId", warehouseId);
-        params.put("locationId", locationId);
-        params.put("batchNo", batchNo);
-        params.put("freezeType", freezeType);
-        params.put("quantity", quantity);
-        params.put("sourceNo", sourceNo);
-        params.put("remark", remark);
-        params.put("userId", userId);
+        WarehouseFreeze params = WarehouseFreeze.builder()
+                .freezeNo(freezeNo)
+                .stockId(stockId)
+                .materialId(materialId)
+                .warehouseId(warehouseId)
+                .locationId(locationId)
+                .batchNo(batchNo)
+                .freezeType(freezeType)
+                .quantity(quantity)
+                .sourceNo(sourceNo)
+                .remark(remark)
+                .createdBy(userId)
+                .build();
         insertFreezeRow(params);
-        return generatedId(params);
+        return generatedId(params.getId());
     }
 
-    int insertFreezeRow(Map<String, Object> params);
+    int insertFreezeRow(WarehouseFreeze params);
 
-    Map<String, Object> lockedFreeze(@Param("id") Long id);
+    WarehouseFreeze lockedFreeze(@Param("id") Long id);
 
     int decreaseLockedQuantity(
             @Param("stockId") Long stockId,
@@ -112,7 +137,14 @@ public interface WarehouseMapper {
             @Param("releasedAt") Timestamp releasedAt,
             @Param("releasedBy") Long releasedBy);
 
-    List<Map<String, Object>> transfers();
+    long countTransfers(@Param("keyword") String keyword);
+
+    List<WarehouseTransfer> transfers(
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
+
+    WarehouseTransfer transferById(@Param("id") Long id);
 
     default Long insertTransfer(
             String transferNo,
@@ -122,19 +154,20 @@ public interface WarehouseMapper {
             BigDecimal totalQuantity,
             String remark,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("transferNo", transferNo);
-        params.put("transferDate", transferDate);
-        params.put("fromWarehouseId", fromWarehouseId);
-        params.put("toWarehouseId", toWarehouseId);
-        params.put("totalQuantity", totalQuantity);
-        params.put("remark", remark);
-        params.put("userId", userId);
+        WarehouseTransfer params = WarehouseTransfer.builder()
+                .transferNo(transferNo)
+                .transferDate(transferDate)
+                .fromWarehouseId(fromWarehouseId)
+                .toWarehouseId(toWarehouseId)
+                .totalQuantity(totalQuantity)
+                .remark(remark)
+                .createdBy(userId)
+                .build();
         insertTransferRow(params);
-        return generatedId(params);
+        return generatedId(params.getId());
     }
 
-    int insertTransferRow(Map<String, Object> params);
+    int insertTransferRow(WarehouseTransfer params);
 
     int insertTransferItem(
             @Param("transferId") Long transferId,
@@ -156,11 +189,21 @@ public interface WarehouseMapper {
             @Param("userId") Long userId,
             @Param("reason") String reason);
 
-    List<Map<String, Object>> checks();
+    long countChecks(@Param("keyword") String keyword);
 
-    List<Map<String, Object>> checkItems(@Param("checkId") Long checkId);
+    List<WarehouseCheck> checks(
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
 
-    List<Map<String, Object>> checkStocks(
+    WarehouseCheckDetail checkById(@Param("id") Long id);
+
+    List<WarehouseCheckUnitTotal> checkTotalsByCheckIds(
+            @Param("checkIds") List<Long> checkIds);
+
+    List<WarehouseCheckItem> checkItems(@Param("checkId") Long checkId);
+
+    List<WarehouseCheckStock> checkStocks(
             @Param("warehouseId") Long warehouseId,
             @Param("locationId") Long locationId);
 
@@ -171,18 +214,19 @@ public interface WarehouseMapper {
             Long locationId,
             String remark,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("checkNo", checkNo);
-        params.put("checkDate", checkDate);
-        params.put("warehouseId", warehouseId);
-        params.put("locationId", locationId);
-        params.put("remark", remark);
-        params.put("userId", userId);
+        WarehouseCheck params = WarehouseCheck.builder()
+                .checkNo(checkNo)
+                .checkDate(checkDate)
+                .warehouseId(warehouseId)
+                .locationId(locationId)
+                .remark(remark)
+                .createdBy(userId)
+                .build();
         insertCheckRow(params);
-        return generatedId(params);
+        return generatedId(params.getId());
     }
 
-    int insertCheckRow(Map<String, Object> params);
+    int insertCheckRow(WarehouseCheck params);
 
     int insertCheckItem(
             @Param("checkId") Long checkId,
@@ -194,7 +238,7 @@ public interface WarehouseMapper {
             @Param("batchNo") String batchNo,
             @Param("bookQuantity") BigDecimal bookQuantity);
 
-    List<Map<String, Object>> checkItemForUpdate(
+    WarehouseCheckItem checkItemForUpdate(
             @Param("itemId") Long itemId,
             @Param("checkId") Long checkId);
 
@@ -219,23 +263,24 @@ public interface WarehouseMapper {
             @Param("submittedBy") Long submittedBy,
             @Param("submittedAt") Timestamp submittedAt);
 
-    List<Map<String, Object>> postCheckItems(@Param("checkId") Long checkId);
+    List<WarehouseCheckItem> postCheckItems(@Param("checkId") Long checkId);
 
     default Long insertAdjustmentFromCheck(
             String adjustNo,
             Long sourceCheckId,
             String remark,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("adjustNo", adjustNo);
-        params.put("sourceCheckId", sourceCheckId);
-        params.put("remark", remark);
-        params.put("userId", userId);
+        WarehouseAdjustment params = WarehouseAdjustment.builder()
+                .adjustNo(adjustNo)
+                .sourceCheckId(sourceCheckId)
+                .remark(remark)
+                .createdBy(userId)
+                .build();
         insertAdjustmentFromCheckRow(params);
-        return generatedId(params);
+        return generatedId(params.getId());
     }
 
-    int insertAdjustmentFromCheckRow(Map<String, Object> params);
+    int insertAdjustmentFromCheckRow(WarehouseAdjustment params);
 
     int insertAdjustmentItem(
             @Param("adjustId") Long adjustId,
@@ -259,7 +304,14 @@ public interface WarehouseMapper {
 
     int cancelCheck(@Param("id") Long id);
 
-    List<Map<String, Object>> otherIo();
+    long countOtherIo(@Param("keyword") String keyword);
+
+    List<WarehouseOtherIo> otherIo(
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
+
+    WarehouseOtherIo otherIoById(@Param("id") Long id);
 
     default Long insertOtherIo(
             String ioNo,
@@ -269,19 +321,20 @@ public interface WarehouseMapper {
             BigDecimal totalQuantity,
             String remark,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("ioNo", ioNo);
-        params.put("ioType", ioType);
-        params.put("businessDate", businessDate);
-        params.put("sourceNo", sourceNo);
-        params.put("totalQuantity", totalQuantity);
-        params.put("remark", remark);
-        params.put("userId", userId);
+        WarehouseOtherIo params = WarehouseOtherIo.builder()
+                .ioNo(ioNo)
+                .ioType(ioType)
+                .businessDate(businessDate)
+                .sourceNo(sourceNo)
+                .totalQuantity(totalQuantity)
+                .remark(remark)
+                .createdBy(userId)
+                .build();
         insertOtherIoRow(params);
-        return generatedId(params);
+        return generatedId(params.getId());
     }
 
-    int insertOtherIoRow(Map<String, Object> params);
+    int insertOtherIoRow(WarehouseOtherIo params);
 
     int insertOtherIoItem(
             @Param("ioId") Long ioId,
@@ -294,7 +347,7 @@ public interface WarehouseMapper {
             @Param("unitCost") BigDecimal unitCost,
             @Param("remark") String remark);
 
-    List<Map<String, Object>> otherIoItems(@Param("ioId") Long ioId);
+    List<WarehouseOtherIoItem> otherIoItems(@Param("ioId") Long ioId);
 
     int postOtherIo(
             @Param("id") Long id,
@@ -302,7 +355,14 @@ public interface WarehouseMapper {
 
     int cancelOtherIo(@Param("id") Long id);
 
-    List<Map<String, Object>> adjustments();
+    long countAdjustments(@Param("keyword") String keyword);
+
+    List<WarehouseAdjustment> adjustments(
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
+
+    WarehouseAdjustment adjustmentById(@Param("id") Long id);
 
     default Long insertAdjustment(
             String adjustNo,
@@ -310,19 +370,20 @@ public interface WarehouseMapper {
             BigDecimal totalQuantity,
             String remark,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("adjustNo", adjustNo);
-        params.put("adjustDate", adjustDate);
-        params.put("totalQuantity", totalQuantity);
-        params.put("remark", remark);
-        params.put("userId", userId);
+        WarehouseAdjustment params = WarehouseAdjustment.builder()
+                .adjustNo(adjustNo)
+                .adjustDate(adjustDate)
+                .totalQuantity(totalQuantity)
+                .remark(remark)
+                .createdBy(userId)
+                .build();
         insertAdjustmentRow(params);
-        return generatedId(params);
+        return generatedId(params.getId());
     }
 
-    int insertAdjustmentRow(Map<String, Object> params);
+    int insertAdjustmentRow(WarehouseAdjustment params);
 
-    List<Map<String, Object>> adjustmentItems(@Param("adjustId") Long adjustId);
+    List<WarehouseAdjustmentItem> adjustmentItems(@Param("adjustId") Long adjustId);
 
     int updateAdjustmentPosted(
             @Param("id") Long id,
@@ -330,17 +391,17 @@ public interface WarehouseMapper {
 
     int cancelAdjustment(@Param("id") Long id);
 
-    Map<String, Object> lockedStock(@Param("id") Long id);
+    WarehouseStockRow lockedStock(@Param("id") Long id);
 
-    Map<String, Object> lockedTransfer(@Param("id") Long id);
+    WarehouseTransfer lockedTransfer(@Param("id") Long id);
 
-    List<Map<String, Object>> transferItems(@Param("transferId") Long transferId);
+    List<WarehouseTransferItem> transferItems(@Param("transferId") Long transferId);
 
-    Map<String, Object> lockedCheck(@Param("id") Long id);
+    WarehouseCheck lockedCheck(@Param("id") Long id);
 
-    Map<String, Object> lockedOtherIo(@Param("id") Long id);
+    WarehouseOtherIo lockedOtherIo(@Param("id") Long id);
 
-    Map<String, Object> lockedAdjustment(@Param("id") Long id);
+    WarehouseAdjustment lockedAdjustment(@Param("id") Long id);
 
     BigDecimal stockAvailable(
             @Param("materialId") Long materialId,
@@ -380,10 +441,9 @@ public interface WarehouseMapper {
 
     int countLocationById(@Param("id") Long id);
 
-    static Long generatedId(Map<String, Object> params) {
-        Object value = params.get("id");
-        if (value instanceof Number) {
-            return ((Number) value).longValue();
+    static Long generatedId(Long id) {
+        if (id != null) {
+            return id;
         }
         throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "单据保存失败");
     }

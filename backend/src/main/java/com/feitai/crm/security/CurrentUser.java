@@ -11,6 +11,8 @@ public class CurrentUser {
     public String username;
     public String fullName;
     public boolean mustChangePassword;
+    public int tokenVersion;
+    public Long authorizationNextChangeAt;
     public Set<String> permissions = new LinkedHashSet<>();
     public Set<String> roles = new LinkedHashSet<>();
 

@@ -4,6 +4,38 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.feitai.crm.mapper.DashboardMapper">
 
+    <select id="summary" resultType="com.feitai.crm.model.dashboard.DashboardSummary">
+        SELECT (SELECT COUNT(*) FROM hr_employee WHERE deleted = 0) AS employees,
+               (SELECT COUNT(*) FROM sys_org_unit
+                    WHERE deleted = 0 AND status = 1) AS organizations,
+               (SELECT COUNT(*) FROM sys_role
+                    WHERE deleted = 0 AND status = 1) AS roles,
+               (SELECT COUNT(*) FROM sys_permission
+                    WHERE deleted = 0 AND status = 1) AS permissions,
+               (SELECT COUNT(*) FROM sys_user
+                    WHERE deleted = 0 AND status = 1) AS activeAccounts,
+               (SELECT COALESCE(SUM(quantity * unit_cost), 0)
+                    FROM inv_stock) AS inventoryValue,
+               (
+                   SELECT COUNT(*)
+                   FROM erp_material m
+                   LEFT JOIN (
+                       SELECT material_id, SUM(quantity) AS total_quantity
+                       FROM inv_stock
+                       GROUP BY material_id
+                   ) stock_totals ON stock_totals.material_id = m.id
+                   WHERE m.deleted = 0
+                     AND m.status = 1
+                     AND COALESCE(stock_totals.total_quantity, 0) &lt;= m.safety_stock
+               ) AS lowStockLines,
+               (SELECT COUNT(*) FROM pur_order
+                    WHERE status IN ('DRAFT', 'APPROVED')) AS pendingPurchaseOrders,
+               (SELECT COUNT(*) FROM mo_work_order
+                    WHERE status IN ('RELEASED', 'IN_PROGRESS')) AS activeWorkOrders,
+               (SELECT COUNT(*) FROM sal_order
+                    WHERE status IN ('DRAFT', 'APPROVED')) AS pendingSalesOrders
+    </select>
+
     <select id="countEmployees" resultType="java.lang.Long">
         SELECT COUNT(*) FROM hr_employee WHERE deleted = 0
     </select>
@@ -30,9 +62,15 @@
 
     <select id="countLowStockLines" resultType="java.lang.Long">
         SELECT COUNT(*)
-        FROM inv_stock s
-        JOIN erp_material m ON m.id = s.material_id
-        WHERE s.quantity > 0 AND s.quantity &lt;= m.safety_stock
+        FROM erp_material m
+        LEFT JOIN (
+            SELECT material_id, SUM(quantity) AS total_quantity
+            FROM inv_stock
+            GROUP BY material_id
+        ) stock_totals ON stock_totals.material_id = m.id
+        WHERE m.deleted = 0
+          AND m.status = 1
+          AND COALESCE(stock_totals.total_quantity, 0) &lt;= m.safety_stock
     </select>
 
     <select id="countPendingPurchaseOrders" resultType="java.lang.Long">
@@ -47,8 +85,13 @@
         SELECT COUNT(*) FROM sal_order WHERE status IN ('DRAFT', 'APPROVED')
     </select>
 
-    <select id="recentEmployees" resultType="java.util.LinkedHashMap">
-        SELECT e.id, e.employee_no, e.full_name, e.hire_date, o.org_name, p.position_name
+    <select id="recentEmployees" resultType="com.feitai.crm.model.dashboard.RecentEmployee">
+        SELECT e.id,
+               e.employee_no AS employeeNo,
+               e.full_name AS fullName,
+               e.hire_date AS hireDate,
+               o.org_name AS orgName,
+               p.position_name AS positionName
         FROM hr_employee e
         LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
             AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
@@ -59,9 +102,13 @@
         LIMIT 6
     </select>
 
-    <select id="organizationStats" resultType="java.util.LinkedHashMap">
-        SELECT o.id, o.parent_id, o.org_name, o.org_type, o.level_no, o.sort_no,
-               COUNT(a.employee_id) AS direct_count
+    <select id="organizationStats" resultType="com.feitai.crm.model.dashboard.OrganizationStat">
+        SELECT o.id,
+               o.parent_id AS parentId,
+               o.org_name AS name,
+               o.org_type AS orgType,
+               o.level_no AS levelNo,
+               COUNT(a.employee_id) AS directCount
         FROM sys_org_unit o
         LEFT JOIN hr_employee_assignment a ON a.org_id = o.id
             AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0

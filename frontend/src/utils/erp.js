@@ -6,6 +6,15 @@ export function listFrom(value, key) {
   return []
 }
 
+export function pageFrom(value, key) {
+  return {
+    items: listFrom(value, key),
+    total: Number(value?.total ?? listFrom(value, key).length),
+    page: Number(value?.page ?? 1),
+    pageSize: Number(value?.pageSize ?? 20),
+  }
+}
+
 export function money(value) {
   const number = Number(value || 0)
   return number.toLocaleString('zh-CN', {

@@ -10,6 +10,7 @@ import javax.servlet.http.HttpServletResponse;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.model.common.MessageResponse;
 import com.feitai.crm.service.AccessService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -42,8 +43,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (authorization != null && authorization.startsWith("Bearer ")) {
             try {
-                Long userId = jwtService.parseUserId(authorization.substring(7));
-                CurrentUser user = accessService.loadCurrentUser(userId);
+                JwtService.ParsedToken parsedToken = jwtService.parseToken(authorization.substring(7));
+                CurrentUser user = accessService.loadCurrentUser(parsedToken.getUserId());
+                if (parsedToken.getTokenVersion() != user.tokenVersion) {
+                    throw new ApiException(
+                            org.springframework.http.HttpStatus.UNAUTHORIZED,
+                            "登录状态已失效，请重新登录");
+                }
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                         user,
                         null,
@@ -55,7 +61,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 response.setContentType("application/json;charset=UTF-8");
                 objectMapper.writeValue(
                         response.getOutputStream(),
-                        java.util.Collections.singletonMap("message", exception.getMessage()));
+                        new MessageResponse(exception.getMessage()));
                 return;
             }
         }

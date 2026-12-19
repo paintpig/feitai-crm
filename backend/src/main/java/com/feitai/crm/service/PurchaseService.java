@@ -3,11 +3,21 @@ package com.feitai.crm.service;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.util.List;
-import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.common.PageParams;
+import com.feitai.crm.common.PageResult;
 import com.feitai.crm.dto.ErpDtos;
 import com.feitai.crm.mapper.PurchaseMapper;
+import com.feitai.crm.model.purchase.PurchaseOrderForReceipt;
+import com.feitai.crm.model.purchase.PurchaseOrderReference;
+import com.feitai.crm.model.purchase.PurchaseOrderView;
+import com.feitai.crm.model.purchase.PurchaseOutstandingItem;
+import com.feitai.crm.model.purchase.PurchaseReceiptItem;
+import com.feitai.crm.model.purchase.PurchaseReceiptLock;
+import com.feitai.crm.model.purchase.PurchaseReceiptView;
+import com.feitai.crm.model.purchase.PurchaseSummary;
+import com.feitai.crm.model.purchase.RequisitionView;
 import com.feitai.crm.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,20 +34,61 @@ public class PurchaseService {
         this.inventoryService = inventoryService;
     }
 
-    public List<Map<String, Object>> requisitions() {
-        return mapper.requisitions();
+    public PageResult<RequisitionView> requisitions(
+            String keyword,
+            Integer requestedPage,
+            Integer requestedPageSize) {
+        int page = PageParams.page(requestedPage);
+        int pageSize = PageParams.pageSize(requestedPageSize);
+        String search = searchPattern(keyword);
+        long total = mapper.countRequisitions(search);
+        return new PageResult<>(
+                mapper.requisitions(search, pageSize, PageParams.offset(page, pageSize)),
+                total,
+                page,
+                pageSize);
     }
 
-    public List<Map<String, Object>> orders() {
-        return mapper.orders();
+    public PageResult<PurchaseOrderView> orders(
+            String keyword,
+            Integer requestedPage,
+            Integer requestedPageSize) {
+        int page = PageParams.page(requestedPage);
+        int pageSize = PageParams.pageSize(requestedPageSize);
+        String search = searchPattern(keyword);
+        long total = mapper.countOrders(search);
+        return new PageResult<>(
+                mapper.orders(search, pageSize, PageParams.offset(page, pageSize)),
+                total,
+                page,
+                pageSize);
     }
 
-    public List<Map<String, Object>> receipts() {
-        return mapper.receipts();
+    public PageResult<PurchaseReceiptView> receipts(
+            String keyword,
+            Integer requestedPage,
+            Integer requestedPageSize) {
+        int page = PageParams.page(requestedPage);
+        int pageSize = PageParams.pageSize(requestedPageSize);
+        String search = searchPattern(keyword);
+        long total = mapper.countReceipts(search);
+        return new PageResult<>(
+                mapper.receipts(search, pageSize, PageParams.offset(page, pageSize)),
+                total,
+                page,
+                pageSize);
+    }
+
+    public List<PurchaseOrderReference> orderReferences(String keyword) {
+        return mapper.orderReferences(searchPattern(keyword));
+    }
+
+    public PurchaseSummary summary() {
+        return mapper.summary();
     }
 
     @Transactional
-    public Map<String, Object> createRequisition(
+    public RequisitionView createRequisition(
             ErpDtos.RequisitionRequest request,
             CurrentUser user) {
         for (ErpDtos.DocumentItemRequest item : request.items) {
@@ -59,11 +110,11 @@ public class PurchaseService {
                     item.quantity,
                     item.remark);
         }
-        return row(requisitions(), "id", id, "采购申请保存失败");
+        return required(mapper.requisitionById(id), "采购申请保存失败");
     }
 
     @Transactional
-    public Map<String, Object> createOrder(
+    public PurchaseOrderView createOrder(
             ErpDtos.PurchaseOrderRequest request,
             CurrentUser user) {
         requireSupplier(request.supplierId);
@@ -92,23 +143,20 @@ public class PurchaseService {
                     amount,
                     item.remark);
         }
-        return row(orders(), "id", id, "采购订单保存失败");
+        return required(mapper.orderById(id), "采购订单保存失败");
     }
 
     @Transactional
-    public Map<String, Object> createReceipt(
+    public PurchaseReceiptView createReceipt(
             ErpDtos.ReceiptRequest request,
             CurrentUser user) {
-        Map<String, Object> order = row(
-                mapper.orderForReceipt(request.orderId),
-                "id",
-                request.orderId,
-                "采购订单不存在");
-        if ("CANCELLED".equals(order.get("status")) || "CLOSED".equals(order.get("status"))) {
+        PurchaseOrderForReceipt order = required(
+                mapper.orderForReceipt(request.orderId), "采购订单不存在");
+        if ("CANCELLED".equals(order.getStatus()) || "CLOSED".equals(order.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "已关闭或作废的采购订单不能到货");
         }
         requireWarehouse(request.warehouseId);
-        List<Map<String, Object>> items = mapper.outstandingOrderItems(request.orderId);
+        List<PurchaseOutstandingItem> items = mapper.outstandingOrderItems(request.orderId);
         if (items.isEmpty()) {
             throw new ApiException(HttpStatus.CONFLICT, "采购订单已全部到货");
         }
@@ -116,60 +164,57 @@ public class PurchaseService {
         mapper.insertReceipt(
                 documentNo,
                 request.orderId,
-                ((Number) order.get("supplierId")).longValue(),
+                order.getSupplierId(),
                 ErpSupport.dateOrToday(request.receiptDate),
                 request.warehouseId,
                 request.remark,
                 user.userId);
         Long id = idOf(mapper.findReceiptIdByNo(documentNo));
-        for (Map<String, Object> item : items) {
+        for (PurchaseOutstandingItem item : items) {
             mapper.insertReceiptItem(
                     id,
-                    ((Number) item.get("id")).longValue(),
-                    ((Number) item.get("materialId")).longValue(),
-                    (BigDecimal) item.get("quantity"),
-                    (BigDecimal) item.get("unitPrice"));
+                    item.getId(),
+                    item.getMaterialId(),
+                    item.getQuantity(),
+                    item.getUnitPrice());
         }
-        return row(receipts(), "id", id, "采购到货单保存失败");
+        return required(mapper.receiptById(id), "采购到货单保存失败");
     }
 
     @Transactional
-    public Map<String, Object> postReceipt(Long receiptId, CurrentUser user) {
-        List<Map<String, Object>> receipts = mapper.lockedReceipt(receiptId);
-        if (receipts.isEmpty()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "采购到货单不存在");
-        }
-        Map<String, Object> receipt = receipts.get(0);
-        if (!"DRAFT".equals(receipt.get("status"))) {
+    public PurchaseReceiptView postReceipt(Long receiptId, CurrentUser user) {
+        PurchaseReceiptLock receipt = required(
+                mapper.lockedReceipt(receiptId), "采购到货单不存在");
+        if (!"DRAFT".equals(receipt.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有草稿到货单可以过账");
         }
-        List<Map<String, Object>> items = mapper.receiptItems(receiptId);
-        Long warehouseId = ((Number) receipt.get("warehouseId")).longValue();
-        String receiptNo = String.valueOf(receipt.get("receiptNo"));
-        for (Map<String, Object> item : items) {
-            BigDecimal quantity = (BigDecimal) item.get("quantity");
-            Long materialId = ((Number) item.get("materialId")).longValue();
+        List<PurchaseReceiptItem> items = mapper.receiptItems(receiptId);
+        Long warehouseId = receipt.getWarehouseId();
+        String receiptNo = receipt.getReceiptNo();
+        for (PurchaseReceiptItem item : items) {
+            BigDecimal quantity = item.getQuantity();
+            Long materialId = item.getMaterialId();
             inventoryService.changeStock(
                     materialId,
                     warehouseId,
-                    nullableLong(item.get("locationId")),
-                    (String) item.get("batchNo"),
+                    nullableLong(item.getLocationId()),
+                    item.getBatchNo(),
                     quantity,
-                    (BigDecimal) item.get("unitPrice"),
+                    item.getUnitPrice(),
                     "PURCHASE_IN",
                     receiptNo,
                     receiptId,
                     user.userId,
                     "采购到货过账");
             mapper.addReceivedQuantity(
-                    ((Number) item.get("orderItemId")).longValue(), quantity);
+                    item.getOrderItemId(), quantity);
         }
         mapper.postReceipt(receiptId);
-        Long orderId = ((Number) receipt.get("orderId")).longValue();
+        Long orderId = receipt.getOrderId();
         Integer outstanding = mapper.outstandingReceiptItemCount(orderId);
         mapper.updateOrderStatus(
                 orderId, outstanding == null || outstanding == 0 ? "CLOSED" : "APPROVED");
-        return row(receipts(), "id", receiptId, "采购到货单不存在");
+        return required(mapper.receiptById(receiptId), "采购到货单不存在");
     }
 
     private void requireSupplier(Long id) {
@@ -193,23 +238,22 @@ public class PurchaseService {
         }
     }
 
-    private Map<String, Object> row(
-            List<Map<String, Object>> rows,
-            String key,
-            Long id,
-            String message) {
-        for (Map<String, Object> row : rows) {
-            if (((Number) row.get(key)).longValue() == id) {
-                return row;
-            }
+    private String searchPattern(String keyword) {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return null;
         }
-        throw new ApiException(HttpStatus.NOT_FOUND, message);
+        return "%" + keyword.trim() + "%";
     }
 
-    private Long nullableLong(Object value) {
-        return value == null || ((Number) value).longValue() == 0
-                ? null
-                : ((Number) value).longValue();
+    private <T> T required(T row, String message) {
+        if (row == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, message);
+        }
+        return row;
+    }
+
+    private Long nullableLong(Long value) {
+        return value == null || value == 0 ? null : value;
     }
 
     private Long idOf(Long id) {

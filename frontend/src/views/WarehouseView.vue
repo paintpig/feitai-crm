@@ -3,23 +3,35 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 import { can } from '../auth'
-import { displayStatus, listFrom, materialName, money, quantity, rowNumber } from '../utils/erp'
+import TablePagination from '../components/TablePagination.vue'
+import {
+  displayStatus,
+  listFrom,
+  materialName,
+  money,
+  pageFrom,
+  quantity,
+  rowNumber,
+} from '../utils/erp'
 
 const loading = ref(false)
 const saving = ref(false)
 const activeTab = ref('other-io')
-const keyword = ref('')
 
 const summary = ref({})
 const materials = ref([])
 const warehouses = ref([])
 const locations = ref([])
-const balances = ref([])
-const otherDocuments = ref([])
-const transfers = ref([])
-const checks = ref([])
-const freezes = ref([])
-const adjustments = ref([])
+const locationKeyword = ref('')
+const balanceOptions = ref([])
+const balanceOptionsLoading = ref(false)
+
+const balancePage = reactive(defaultPageState())
+const otherPage = reactive(defaultPageState())
+const transferPage = reactive(defaultPageState())
+const checkPage = reactive(defaultPageState())
+const freezePage = reactive(defaultPageState())
+const adjustmentPage = reactive(defaultPageState())
 
 const otherVisible = ref(false)
 const transferVisible = ref(false)
@@ -33,6 +45,7 @@ const editingLocationId = ref(null)
 
 const checkDetail = ref(null)
 const unfreezeRecord = ref(null)
+const selectedFreezeOption = ref(null)
 
 const otherForm = reactive(defaultOtherForm())
 const transferForm = reactive(defaultTransferForm())
@@ -67,69 +80,35 @@ const activeDocumentCount = computed(
 )
 
 const selectedFreezeStock = computed(
-  () => balances.value.find((row) => Number(row.id) === Number(freezeForm.stockId)) || null,
-)
-
-const filteredOtherDocuments = computed(() =>
-  filterRows(otherDocuments.value, [
-    'ioNo',
-    'ioType',
-    'businessDate',
-    'sourceNo',
-    'status',
-    'remark',
-  ]),
-)
-
-const filteredTransfers = computed(() =>
-  filterRows(transfers.value, [
-    'transferNo',
-    'transferDate',
-    'fromWarehouseName',
-    'toWarehouseName',
-    'status',
-    'remark',
-  ]),
-)
-
-const filteredChecks = computed(() =>
-  filterRows(checks.value, [
-    'checkNo',
-    'checkDate',
-    'warehouseName',
-    'locationName',
-    'status',
-    'remark',
-  ]),
-)
-
-const filteredFreezes = computed(() =>
-  filterRows(freezes.value, [
-    'freezeNo',
-    'materialCode',
-    'materialName',
-    'warehouseName',
-    'locationName',
-    'batchNo',
-    'freezeType',
-    'sourceNo',
-    'status',
-  ]),
-)
-
-const filteredAdjustments = computed(() =>
-  filterRows(adjustments.value, [
-    'adjustNo',
-    'adjustDate',
-    'sourceCheckNo',
-    'status',
-    'remark',
-  ]),
+  () =>
+    balanceOptions.value.find((row) => Number(row.id) === Number(freezeForm.stockId)) ||
+    selectedFreezeOption.value,
 )
 
 const filteredLocations = computed(() =>
   filterRows(locations.value, ['warehouseName', 'locationCode', 'locationName', 'status']),
 )
+
+const tabPages = {
+  'other-io': otherPage,
+  transfers: transferPage,
+  checks: checkPage,
+  freezes: freezePage,
+  adjustments: adjustmentPage,
+  locations: null,
+}
+
+const activePageState = computed(() => tabPages[activeTab.value] || null)
+const activeKeyword = computed({
+  get: () => activePageState.value?.keyword ?? locationKeyword.value,
+  set: (value) => {
+    if (activePageState.value) {
+      activePageState.value.keyword = value
+    } else {
+      locationKeyword.value = value
+    }
+  },
+})
 
 function today() {
   return new Date().toISOString().slice(0, 10)
@@ -233,59 +212,163 @@ function defaultLocationForm() {
   }
 }
 
-function filterRows(rows, keys) {
-  const needle = keyword.value.trim().toLowerCase()
+function defaultPageState() {
+  return {
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 20,
+    keyword: '',
+  }
+}
+
+function filterRows(rows, keys, keyword = locationKeyword.value) {
+  const needle = keyword.trim().toLowerCase()
   if (!needle) return rows
   return rows.filter((row) =>
     keys.some((key) => String(row[key] ?? '').toLowerCase().includes(needle)),
   )
 }
 
-async function load() {
+function pageQuery(state) {
+  const params = new URLSearchParams({
+    page: String(state.page),
+    pageSize: String(state.pageSize),
+  })
+  if (state.keyword.trim()) params.set('keyword', state.keyword.trim())
+  return params.toString()
+}
+
+async function loadMaster() {
+  const master = await api.get('/erp/master')
+  materials.value = listFrom(master, 'materials')
+  warehouses.value = listFrom(master, 'warehouses')
+}
+
+async function loadSummary() {
+  summary.value = (await api.get('/erp/warehouse/summary')) || {}
+}
+
+async function loadLocations() {
+  const result = await api.get('/erp/warehouse/locations')
+  locations.value = listFrom(result, 'locations').map((row) => ({
+    ...row,
+    warehouseName: warehouseLabel(
+      warehouses.value.find((warehouse) => Number(warehouse.id) === Number(row.warehouseId)) ||
+        {},
+    ),
+  }))
+}
+
+async function loadPage(state, path) {
+  const result = await api.get(`${path}?${pageQuery(state)}`)
+  Object.assign(state, pageFrom(result))
+}
+
+function loadBalancePage() {
+  return loadPage(balancePage, '/erp/warehouse/balances')
+}
+
+function loadOtherPage() {
+  return loadPage(otherPage, '/erp/warehouse/other-io')
+}
+
+function loadTransferPage() {
+  return loadPage(transferPage, '/erp/warehouse/transfers')
+}
+
+function loadCheckPage() {
+  return loadPage(checkPage, '/erp/warehouse/checks')
+}
+
+function loadFreezePage() {
+  return loadPage(freezePage, '/erp/warehouse/freezes')
+}
+
+function loadAdjustmentPage() {
+  return loadPage(adjustmentPage, '/erp/warehouse/adjustments')
+}
+
+async function loadAll() {
   loading.value = true
   try {
-    const [
-      master,
-      summaryResult,
-      locationResult,
-      balanceResult,
-      otherResult,
-      transferResult,
-      checkResult,
-      freezeResult,
-      adjustResult,
-    ] = await Promise.all([
-      api.get('/erp/master'),
-      api.get('/erp/warehouse/summary'),
-      api.get('/erp/warehouse/locations'),
-      api.get('/erp/warehouse/balances'),
-      api.get('/erp/warehouse/other-io'),
-      api.get('/erp/warehouse/transfers'),
-      api.get('/erp/warehouse/checks'),
-      api.get('/erp/warehouse/freezes'),
-      api.get('/erp/warehouse/adjustments'),
+    await loadMaster()
+    await Promise.all([
+      loadSummary(),
+      loadLocations(),
+      loadBalancePage(),
+      loadOtherPage(),
+      loadTransferPage(),
+      loadCheckPage(),
+      loadFreezePage(),
+      loadAdjustmentPage(),
     ])
-
-    materials.value = listFrom(master, 'materials')
-    warehouses.value = listFrom(master, 'warehouses')
-    locations.value = listFrom(locationResult, 'locations').map((row) => ({
-      ...row,
-      warehouseName: warehouseLabel(
-        warehouses.value.find((warehouse) => Number(warehouse.id) === Number(row.warehouseId)) ||
-          {},
-      ),
-    }))
-    balances.value = listFrom(balanceResult, 'balances')
-    otherDocuments.value = listFrom(otherResult, 'documents')
-    transfers.value = listFrom(transferResult, 'transfers')
-    checks.value = listFrom(checkResult, 'checks')
-    freezes.value = listFrom(freezeResult, 'freezes')
-    adjustments.value = listFrom(adjustResult, 'adjustments')
-    summary.value = summaryResult || {}
   } catch (error) {
     ElMessage.error(error.message)
   } finally {
     loading.value = false
+  }
+}
+
+function loaderForActiveTab() {
+  return (
+    {
+      'other-io': loadOtherPage,
+      transfers: loadTransferPage,
+      checks: loadCheckPage,
+      freezes: loadFreezePage,
+      adjustments: loadAdjustmentPage,
+    }[activeTab.value] || null
+  )
+}
+
+async function refreshActivePage() {
+  const loader = loaderForActiveTab()
+  await Promise.all([loader ? loader() : loadLocations(), loadSummary()])
+}
+
+async function load() {
+  await refreshActivePage()
+}
+
+async function searchActive() {
+  const loader = loaderForActiveTab()
+  if (!loader) {
+    locationKeyword.value = locationKeyword.value.trim()
+    return
+  }
+  activePageState.value.page = 1
+  activePageState.value.keyword = activePageState.value.keyword.trim()
+  loading.value = true
+  try {
+    await loader()
+  } catch (error) {
+    ElMessage.error(error.message)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function changePage(state, loader, change) {
+  state.page = change.page
+  state.pageSize = change.pageSize
+  loading.value = true
+  try {
+    await loader()
+  } catch (error) {
+    ElMessage.error(error.message)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function onTabChange() {
+  const loader = loaderForActiveTab()
+  if (!loader) return
+  try {
+    await loader()
+  } catch (error) {
+    ElMessage.error(error.message)
   }
 }
 
@@ -355,6 +438,31 @@ function checkResultType(result) {
 function signedQuantity(value) {
   const number = Number(value || 0)
   return `${number > 0 ? '+' : ''}${quantity(number)}`
+}
+
+function checkUnitTotalText(total) {
+  return `${total.unitCode || '单位'}：实盘 ${quantity(total.actualQuantity)} / 差异 ${signedQuantity(
+    total.differenceQuantity,
+  )}`
+}
+
+function recalculateCheckUnitTotals() {
+  if (!checkDetail.value) return
+  const totals = new Map()
+  for (const item of checkDetail.value.items || []) {
+    const unitCode = item.unitCode || '未设置单位'
+    const current = totals.get(unitCode) || {
+      unitCode,
+      actualQuantity: 0,
+      differenceQuantity: 0,
+    }
+    current.actualQuantity += Number(item.actualQuantity || 0)
+    current.differenceQuantity += Number(item.differenceQuantity || 0)
+    totals.set(unitCode, current)
+  }
+  checkDetail.value.unitTotals = Array.from(totals.values()).sort((left, right) =>
+    left.unitCode.localeCompare(right.unitCode, 'zh-CN'),
+  )
 }
 
 function openOtherCreate() {
@@ -617,6 +725,7 @@ function onCheckActualChanged(row, value) {
   row.differenceQuantity = Number(value || 0) - Number(row.bookQuantity || 0)
   row.resultType =
     row.differenceQuantity > 0 ? 'SURPLUS' : row.differenceQuantity < 0 ? 'SHORTAGE' : 'MATCH'
+  recalculateCheckUnitTotals()
 }
 
 async function saveCheckInput(submit = false) {
@@ -681,16 +790,49 @@ function balanceLabel(row) {
   )}`
 }
 
-function openFreezeCreate() {
+let balanceSearchTimer = null
+
+async function loadBalanceOptions(keyword = '') {
+  balanceOptionsLoading.value = true
+  try {
+    const query = keyword.trim() ? `?keyword=${encodeURIComponent(keyword.trim())}` : ''
+    balanceOptions.value = listFrom(
+      await api.get(`/erp/warehouse/balances/options${query}`),
+      'balances',
+    )
+    const selected = balanceOptions.value.find(
+      (row) => Number(row.id) === Number(freezeForm.stockId),
+    )
+    if (selected) selectedFreezeOption.value = selected
+  } catch (error) {
+    ElMessage.error(error.message)
+  } finally {
+    balanceOptionsLoading.value = false
+  }
+}
+
+function searchBalanceOptions(keyword) {
+  window.clearTimeout(balanceSearchTimer)
+  balanceSearchTimer = window.setTimeout(() => loadBalanceOptions(keyword), 250)
+}
+
+async function openFreezeCreate() {
   Object.assign(freezeForm, defaultFreezeForm())
-  const first = balances.value.find((row) => Number(row.availableQuantity || 0) > 0)
-  freezeForm.stockId = first?.id || null
-  freezeForm.quantity = Math.min(1, Number(first?.availableQuantity || 1))
+  selectedFreezeOption.value = null
+  balanceOptions.value = []
   freezeVisible.value = true
+  await loadBalanceOptions()
+  const first = balanceOptions.value[0]
+  if (first) {
+    selectedFreezeOption.value = first
+    freezeForm.stockId = first.id
+    freezeForm.quantity = Math.min(1, Number(first.availableQuantity || 1))
+  }
 }
 
 function onFreezeStockChanged() {
   const stock = selectedFreezeStock.value
+  selectedFreezeOption.value = stock
   freezeForm.quantity = Math.min(1, Number(stock?.availableQuantity || 1))
 }
 
@@ -888,7 +1030,7 @@ async function submitLocation() {
   }
 }
 
-onMounted(load)
+onMounted(loadAll)
 </script>
 
 <template>
@@ -928,7 +1070,11 @@ onMounted(load)
     </section>
 
     <section class="panel erp-panel">
-      <el-tabs v-model="activeTab" class="erp-tabs warehouse-tabs">
+      <el-tabs
+        v-model="activeTab"
+        class="erp-tabs warehouse-tabs"
+        @tab-change="onTabChange"
+      >
         <el-tab-pane label="其他出入库" name="other-io" />
         <el-tab-pane label="库存调拨" name="transfers" />
         <el-tab-pane label="库存盘点" name="checks" />
@@ -941,11 +1087,14 @@ onMounted(load)
         <div class="erp-filter-bar">
           <div class="toolbar">
             <el-input
-              v-model="keyword"
+              v-model="activeKeyword"
               clearable
               placeholder="搜索单号、物料、仓库、库位、批次或状态"
               class="warehouse-search"
+              @keyup.enter="searchActive"
+              @clear="searchActive"
             />
+            <el-button @click="searchActive">查询</el-button>
           </div>
           <div class="warehouse-section-actions">
             <router-link v-if="can('inventory:view')" to="/inventory" class="text-link">
@@ -1003,9 +1152,9 @@ onMounted(load)
               <h3>其他出入库单</h3>
               <span>用于返工入库、报废、样品及其他非采购、生产、销售专属业务。</span>
             </div>
-            <span>{{ filteredOtherDocuments.length }} 条</span>
+            <span>共 {{ otherPage.total }} 条</span>
           </div>
-          <el-table :data="filteredOtherDocuments">
+          <el-table :data="otherPage.items">
             <el-table-column label="单据号" min-width="165">
               <template #default="{ row }">
                 <span class="document-no">{{ row.ioNo }}</span>
@@ -1060,6 +1209,12 @@ onMounted(load)
               </template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="otherPage.page"
+            :page-size="otherPage.pageSize"
+            :total="otherPage.total"
+            @change="changePage(otherPage, loadOtherPage, $event)"
+          />
         </template>
 
         <template v-else-if="activeTab === 'transfers'">
@@ -1068,9 +1223,9 @@ onMounted(load)
               <h3>仓库与库位调拨</h3>
               <span>审核时一次事务完成调出扣减和调入增加，库存不足则整单回滚。</span>
             </div>
-            <span>{{ filteredTransfers.length }} 条</span>
+            <span>共 {{ transferPage.total }} 条</span>
           </div>
-          <el-table :data="filteredTransfers">
+          <el-table :data="transferPage.items">
             <el-table-column label="调拨单号" min-width="165">
               <template #default="{ row }">
                 <span class="document-no">{{ row.transferNo }}</span>
@@ -1119,6 +1274,12 @@ onMounted(load)
               </template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="transferPage.page"
+            :page-size="transferPage.pageSize"
+            :total="transferPage.total"
+            @change="changePage(transferPage, loadTransferPage, $event)"
+          />
         </template>
 
         <template v-else-if="activeTab === 'checks'">
@@ -1127,9 +1288,9 @@ onMounted(load)
               <h3>库存盘点</h3>
               <span>创建时冻结账面底稿快照；录入实盘并提交后，审核差异才允许调整库存。</span>
             </div>
-            <span>{{ filteredChecks.length }} 条</span>
+            <span>共 {{ checkPage.total }} 条</span>
           </div>
-          <el-table :data="filteredChecks">
+          <el-table :data="checkPage.items">
             <el-table-column label="盘点单号" min-width="165">
               <template #default="{ row }">
                 <span class="document-no">{{ row.checkNo }}</span>
@@ -1143,19 +1304,19 @@ onMounted(load)
               </template>
             </el-table-column>
             <el-table-column prop="itemCount" label="明细" width="70" align="center" />
-            <el-table-column label="实盘合计" width="110" align="right">
-              <template #default="{ row }">{{ quantity(row.totalActual) }}</template>
-            </el-table-column>
-            <el-table-column label="差异" width="105" align="right">
+            <el-table-column label="按单位汇总" min-width="250">
               <template #default="{ row }">
-                <strong
-                  :class="{
-                    'warehouse-positive': Number(row.totalDifference || 0) > 0,
-                    'warehouse-negative': Number(row.totalDifference || 0) < 0,
-                  }"
-                >
-                  {{ signedQuantity(row.totalDifference) }}
-                </strong>
+                <div v-if="row.unitTotals?.length" class="warehouse-unit-totals">
+                  <el-tag
+                    v-for="total in row.unitTotals"
+                    :key="`${row.id}-${total.unitCode}`"
+                    size="small"
+                    effect="plain"
+                  >
+                    {{ checkUnitTotalText(total) }}
+                  </el-tag>
+                </div>
+                <span v-else class="muted">待录入</span>
               </template>
             </el-table-column>
             <el-table-column label="状态" width="95" align="center">
@@ -1196,6 +1357,12 @@ onMounted(load)
               </template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="checkPage.page"
+            :page-size="checkPage.pageSize"
+            :total="checkPage.total"
+            @change="changePage(checkPage, loadCheckPage, $event)"
+          />
         </template>
 
         <template v-else-if="activeTab === 'freezes'">
@@ -1204,9 +1371,9 @@ onMounted(load)
               <h3>库存冻结</h3>
               <span>冻结只占用可用库存，不改变账面数量；解冻后恢复可用量。</span>
             </div>
-            <span>{{ filteredFreezes.length }} 条</span>
+            <span>共 {{ freezePage.total }} 条</span>
           </div>
-          <el-table :data="filteredFreezes">
+          <el-table :data="freezePage.items">
             <el-table-column label="冻结单号" min-width="155">
               <template #default="{ row }">
                 <span class="document-no">{{ row.freezeNo }}</span>
@@ -1257,6 +1424,12 @@ onMounted(load)
               </template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="freezePage.page"
+            :page-size="freezePage.pageSize"
+            :total="freezePage.total"
+            @change="changePage(freezePage, loadFreezePage, $event)"
+          />
         </template>
 
         <template v-else-if="activeTab === 'adjustments'">
@@ -1265,9 +1438,9 @@ onMounted(load)
               <h3>库存调整</h3>
               <span>用于经授权的通用库存增减；盘点差异由盘点审核自动生成调整单。</span>
             </div>
-            <span>{{ filteredAdjustments.length }} 条</span>
+            <span>共 {{ adjustmentPage.total }} 条</span>
           </div>
-          <el-table :data="filteredAdjustments">
+          <el-table :data="adjustmentPage.items">
             <el-table-column label="调整单号" min-width="165">
               <template #default="{ row }">
                 <span class="document-no">{{ row.adjustNo }}</span>
@@ -1315,6 +1488,12 @@ onMounted(load)
               </template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="adjustmentPage.page"
+            :page-size="adjustmentPage.pageSize"
+            :total="adjustmentPage.total"
+            @change="changePage(adjustmentPage, loadAdjustmentPage, $event)"
+          />
         </template>
 
         <template v-else>
@@ -1705,6 +1884,16 @@ onMounted(load)
         {{ displayStatus(checkDetail.status)[0] }}
       </el-tag>
     </div>
+    <div v-if="checkDetail?.unitTotals?.length" class="warehouse-dialog-unit-totals">
+      <el-tag
+        v-for="total in checkDetail.unitTotals"
+        :key="total.unitCode"
+        type="info"
+        effect="plain"
+      >
+        {{ checkUnitTotalText(total) }}
+      </el-tag>
+    </div>
     <el-table v-if="checkDetail" :data="checkDetail.items" size="small">
       <el-table-column label="物料" min-width="190">
         <template #default="{ row }">
@@ -1831,11 +2020,16 @@ onMounted(load)
         <el-select
           v-model="freezeForm.stockId"
           filterable
+          remote
+          reserve-keyword
+          :remote-method="searchBalanceOptions"
+          :loading="balanceOptionsLoading"
+          placeholder="输入物料、仓库、库位或批次搜索"
           style="width: 100%"
           @change="onFreezeStockChanged"
         >
           <el-option
-            v-for="stock in balances.filter((row) => Number(row.availableQuantity || 0) > 0)"
+            v-for="stock in balanceOptions"
             :key="stock.id"
             :label="balanceLabel(stock)"
             :value="stock.id"
@@ -2119,6 +2313,17 @@ onMounted(load)
   background: #f7fbfe;
   color: #60788d;
   font-size: 12px;
+}
+
+.warehouse-unit-totals,
+.warehouse-dialog-unit-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.warehouse-dialog-unit-totals {
+  margin: -4px 0 14px;
 }
 
 .warehouse-positive {

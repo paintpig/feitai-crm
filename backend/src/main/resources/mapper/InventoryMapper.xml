@@ -4,7 +4,7 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.feitai.crm.mapper.InventoryMapper">
 
-    <select id="stocks" resultType="java.util.LinkedHashMap">
+    <select id="stocks" resultType="com.feitai.crm.model.inventory.InventoryStockView">
         SELECT s.id, s.material_id AS materialId, m.material_code AS materialCode,
                m.material_name AS materialName, m.specification, m.unit_code AS unitCode,
                s.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
@@ -21,10 +21,34 @@
         JOIN erp_warehouse w ON w.id = s.warehouse_id AND w.deleted = 0
         LEFT JOIN erp_location l ON l.id = s.location_id
         WHERE s.quantity &lt;&gt; 0
+        <if test="keyword != null">
+            AND (m.material_code LIKE #{keyword}
+                 OR m.material_name LIKE #{keyword}
+                 OR w.warehouse_name LIKE #{keyword}
+                 OR l.location_code LIKE #{keyword}
+                 OR s.batch_no LIKE #{keyword})
+        </if>
         ORDER BY m.material_code, w.warehouse_code, COALESCE(s.received_at, s.updated_at), s.id
+        LIMIT #{offset}, #{pageSize}
     </select>
 
-    <select id="logs" resultType="java.util.LinkedHashMap">
+    <select id="countStocks" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM inv_stock s
+        JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0
+        JOIN erp_warehouse w ON w.id = s.warehouse_id AND w.deleted = 0
+        LEFT JOIN erp_location l ON l.id = s.location_id
+        WHERE s.quantity &lt;&gt; 0
+        <if test="keyword != null">
+            AND (m.material_code LIKE #{keyword}
+                 OR m.material_name LIKE #{keyword}
+                 OR w.warehouse_name LIKE #{keyword}
+                 OR l.location_code LIKE #{keyword}
+                 OR s.batch_no LIKE #{keyword})
+        </if>
+    </select>
+
+    <select id="logs" resultType="com.feitai.crm.model.inventory.InventoryLogView">
         SELECT log.id, log.biz_type AS bizType, log.biz_no AS bizNo, log.biz_id AS bizId,
                log.material_id AS materialId, m.material_code AS materialCode,
                m.material_name AS materialName, log.warehouse_id AS warehouseId,
@@ -38,10 +62,43 @@
         JOIN erp_warehouse w ON w.id = log.warehouse_id
         LEFT JOIN erp_location loc ON loc.id = log.location_id
         LEFT JOIN sys_user u ON u.id = log.created_by
-        ORDER BY log.id DESC LIMIT 500
+        <if test="keyword != null">
+            WHERE (log.biz_no LIKE #{keyword}
+                   OR log.biz_type LIKE #{keyword}
+                   OR m.material_code LIKE #{keyword}
+                   OR m.material_name LIKE #{keyword}
+                   OR w.warehouse_name LIKE #{keyword})
+        </if>
+        ORDER BY log.id DESC
+        LIMIT #{offset}, #{pageSize}
     </select>
 
-    <select id="exactStockForUpdate" resultType="java.util.LinkedHashMap">
+    <select id="countLogs" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM inv_stock_log log
+        JOIN erp_material m ON m.id = log.material_id
+        JOIN erp_warehouse w ON w.id = log.warehouse_id
+        <if test="keyword != null">
+            WHERE (log.biz_no LIKE #{keyword}
+                   OR log.biz_type LIKE #{keyword}
+                   OR m.material_code LIKE #{keyword}
+                   OR m.material_name LIKE #{keyword}
+                   OR w.warehouse_name LIKE #{keyword})
+        </if>
+    </select>
+
+    <select id="summary" resultType="com.feitai.crm.model.inventory.InventorySummary">
+        SELECT COALESCE(SUM(quantity), 0) AS totalQuantity,
+               COALESCE(SUM(quantity * unit_cost), 0) AS totalValue,
+               COUNT(DISTINCT warehouse_id) AS warehouseCount,
+               COUNT(DISTINCT CASE
+                   WHEN batch_no IS NOT NULL AND batch_no &lt;&gt; '' THEN batch_no
+               END) AS batchCount
+        FROM inv_stock
+        WHERE quantity &lt;&gt; 0
+    </select>
+
+    <select id="exactStockForUpdate" resultType="com.feitai.crm.model.inventory.InventoryStockRow">
         SELECT id, quantity, locked_quantity AS lockedQuantity, unit_cost AS unitCost,
                location_id AS locationId, batch_no AS batchNo
         FROM inv_stock
@@ -73,7 +130,7 @@
                 #{batchNo}, #{quantityChange}, #{balanceAfter}, #{unitCost}, #{remark}, #{userId})
     </insert>
 
-    <select id="fifoStockForUpdate" resultType="java.util.LinkedHashMap">
+    <select id="fifoStockForUpdate" resultType="com.feitai.crm.model.inventory.InventoryStockRow">
         SELECT id, quantity, locked_quantity AS lockedQuantity, unit_cost AS unitCost,
                location_id AS locationId, batch_no AS batchNo
         FROM inv_stock
@@ -82,7 +139,7 @@
         ORDER BY COALESCE(received_at, updated_at), id FOR UPDATE
     </select>
 
-    <select id="materialStock" resultType="java.util.LinkedHashMap">
+    <select id="materialStock" resultType="com.feitai.crm.model.inventory.MaterialStockView">
         SELECT s.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
                s.quantity, s.locked_quantity AS lockedQuantity,
                (s.quantity - s.locked_quantity) AS availableQuantity,

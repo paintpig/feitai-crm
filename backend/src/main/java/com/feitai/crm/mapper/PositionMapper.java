@@ -1,13 +1,13 @@
 package com.feitai.crm.mapper;
 
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.position.PositionView;
 import org.apache.ibatis.annotations.Param;
 
 public interface PositionMapper {
 
-    List<Map<String, Object>> list();
+    List<PositionView> list();
 
     int insert(
             @Param("positionCode") String positionCode,
@@ -28,5 +28,5 @@ public interface PositionMapper {
 
     int softDelete(@Param("id") Long id);
 
-    Map<String, Object> findByCode(@Param("positionCode") String positionCode);
+    PositionView findByCode(@Param("positionCode") String positionCode);
 }

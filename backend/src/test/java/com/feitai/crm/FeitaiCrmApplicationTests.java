@@ -19,8 +19,11 @@ import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -28,10 +31,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.bootstrap.sample-data-enabled=true")
 @AutoConfigureMockMvc
 @Transactional
 class FeitaiCrmApplicationTests {
@@ -45,6 +49,23 @@ class FeitaiCrmApplicationTests {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Value("${app.bootstrap.admin-password}")
+    private String bootstrapAdminPassword;
+
+    @BeforeEach
+    void prepareAdminForBusinessTests() {
+        jdbc.update(
+                "UPDATE sys_user SET must_change_password = 0, failed_login_count = 0, " +
+                        "locked_until = NULL WHERE username = 'admin'");
+    }
+
+    @AfterEach
+    void restoreAdminPasswordChangeRequirement() {
+        jdbc.update(
+                "UPDATE sys_user SET must_change_password = 1, failed_login_count = 0, " +
+                        "locked_until = NULL WHERE username = 'admin'");
+    }
+
     @Test
     void unauthenticatedRequestIsRejected() throws Exception {
         mockMvc.perform(get("/api/employees"))
@@ -53,7 +74,7 @@ class FeitaiCrmApplicationTests {
 
     @Test
     void permissionResourcesAreGroupedByModules() throws Exception {
-        String adminToken = login("admin", "Admin@123456");
+        String adminToken = loginAdmin();
         JsonNode permissions = read(mockMvc.perform(get("/api/permissions")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
@@ -75,7 +96,7 @@ class FeitaiCrmApplicationTests {
 
     @Test
     void completePersonnelPermissionFlow() throws Exception {
-        String adminToken = login("admin", "Admin@123456");
+        String adminToken = loginAdmin();
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
 
         mockMvc.perform(get("/api/auth/me").header("Authorization", bearer(adminToken)))
@@ -129,7 +150,7 @@ class FeitaiCrmApplicationTests {
                 "positionId", positionId,
                 "accountStatus", 1,
                 "username", username,
-                "initialPassword", "User@123456");
+                "initialPassword", "User@2026!Fit");
         JsonNode employee = read(mockMvc.perform(post("/api/employees")
                         .header("Authorization", bearer(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -192,10 +213,11 @@ class FeitaiCrmApplicationTests {
         assertEquals(1, createdOrg.get("directCount").asLong());
         assertEquals(1, createdOrg.get("totalCount").asLong());
 
-        String userToken = login(username, "User@123456");
+        String userToken = loginAndChangePassword(
+                username, "User@2026!Fit", "User@2026!Safe");
         mockMvc.perform(get("/api/employees").header("Authorization", bearer(userToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.username == '" + username + "')]").exists());
+                .andExpect(jsonPath("$.items[?(@.username == '" + username + "')]").exists());
 
         mockMvc.perform(get("/api/roles").header("Authorization", bearer(userToken)))
                 .andExpect(status().isForbidden());
@@ -205,7 +227,7 @@ class FeitaiCrmApplicationTests {
 
     @Test
     void completeErpBusinessFlow() throws Exception {
-        String adminToken = login("admin", "Admin@123456");
+        String adminToken = loginAdmin();
         JsonNode master = read(mockMvc.perform(get("/api/erp/master")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
@@ -377,16 +399,16 @@ class FeitaiCrmApplicationTests {
         mockMvc.perform(get("/api/erp/inventory/logs")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].bizType").exists());
+                .andExpect(jsonPath("$.items[0].bizType").exists());
         mockMvc.perform(get("/api/erp/production/summary")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.workOrders").isArray());
+                .andExpect(jsonPath("$.inProgress").isNumber());
     }
 
     @Test
     void completeWarehouseManagementFlow() throws Exception {
-        String adminToken = login("admin", "Admin@123456");
+        String adminToken = loginAdmin();
         JsonNode master = read(mockMvc.perform(get("/api/erp/master")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
@@ -627,7 +649,7 @@ class FeitaiCrmApplicationTests {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void warehouseFifoAndTransferRollbackAreAtomic() throws Exception {
-        String adminToken = login("admin", "Admin@123456");
+        String adminToken = loginAdmin();
         JsonNode master = read(mockMvc.perform(get("/api/erp/master")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
@@ -778,7 +800,7 @@ class FeitaiCrmApplicationTests {
 
     @Test
     void completeEquipmentManagementFlow() throws Exception {
-        String adminToken = login("admin", "Admin@123456");
+        String adminToken = loginAdmin();
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
 
         mockMvc.perform(get("/api/erp/equipment/summary")
@@ -1010,7 +1032,7 @@ class FeitaiCrmApplicationTests {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void spareIssueInsufficientStockKeepsDraftAndStock() throws Exception {
-        String adminToken = login("admin", "Admin@123456");
+        String adminToken = loginAdmin();
         JsonNode devices = read(mockMvc.perform(get("/api/erp/equipment/devices")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
@@ -1071,7 +1093,7 @@ class FeitaiCrmApplicationTests {
 
     @Test
     void disabledSpareMaterialCannotBePostedFromDraftInbound() throws Exception {
-        String adminToken = login("admin", "Admin@123456");
+        String adminToken = loginAdmin();
         JsonNode parts = read(mockMvc.perform(get("/api/erp/equipment/spare-parts")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
@@ -1135,6 +1157,38 @@ class FeitaiCrmApplicationTests {
         return read(result).get("token").asText();
     }
 
+    private ResultActions reportProduction(
+            String token,
+            long workOrderId,
+            String processName,
+            int quantity) throws Exception {
+        return mockMvc.perform(post("/api/erp/production/work-orders/" + workOrderId + "/report")
+                .header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(map(
+                        "goodQuantity", quantity,
+                        "processName", processName))));
+    }
+
+    private String loginAdmin() throws Exception {
+        return login("admin", bootstrapAdminPassword);
+    }
+
+    private String loginAndChangePassword(
+            String username,
+            String currentPassword,
+            String newPassword) throws Exception {
+        String initialToken = login(username, currentPassword);
+        mockMvc.perform(post("/api/auth/change-password")
+                        .header("Authorization", bearer(initialToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "currentPassword", currentPassword,
+                                "newPassword", newPassword))))
+                .andExpect(status().isNoContent());
+        return login(username, newPassword);
+    }
+
     private String bearer(String token) {
         return "Bearer " + token;
     }
@@ -1148,7 +1202,7 @@ class FeitaiCrmApplicationTests {
     }
 
     private JsonNode findNodeByField(JsonNode list, String field, String value) {
-        for (JsonNode item : list) {
+        for (JsonNode item : records(list)) {
             if (value.equals(item.path(field).asText())) {
                 return item;
             }
@@ -1157,7 +1211,7 @@ class FeitaiCrmApplicationTests {
     }
 
     private JsonNode findNodeById(JsonNode list, String field, long value) {
-        for (JsonNode item : list) {
+        for (JsonNode item : records(list)) {
             if (item.path(field).asLong() == value) {
                 return item;
             }
@@ -1172,7 +1226,7 @@ class FeitaiCrmApplicationTests {
                 .andExpect(status().isOk())
                 .andReturn());
         BigDecimal total = BigDecimal.ZERO;
-        for (JsonNode row : inventory) {
+        for (JsonNode row : records(inventory)) {
             if (row.path("materialId").asLong() == materialId
                     && row.path("warehouseId").asLong() == warehouseId) {
                 total = total.add(new BigDecimal(row.path("quantity").asText()));
@@ -1211,7 +1265,7 @@ class FeitaiCrmApplicationTests {
                         .header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
                 .andReturn());
-        for (JsonNode row : inventory) {
+        for (JsonNode row : records(inventory)) {
             if (row.path("materialId").asLong() == materialId
                     && row.path("warehouseId").asLong() == warehouseId
                     && row.path("locationId").asLong() == locationId
@@ -1227,7 +1281,7 @@ class FeitaiCrmApplicationTests {
             long materialId,
             long warehouseId,
             Long locationId) {
-        for (JsonNode row : balances) {
+        for (JsonNode row : records(balances)) {
             if (row.path("materialId").asLong() == materialId
                     && row.path("warehouseId").asLong() == warehouseId
                     && (locationId == null || row.path("locationId").asLong() == locationId)) {
@@ -1235,6 +1289,10 @@ class FeitaiCrmApplicationTests {
             }
         }
         throw new AssertionError("未找到库存余额");
+    }
+
+    private JsonNode records(JsonNode value) {
+        return value.isArray() ? value : value.path("items");
     }
 
     private Map<String, Object> map(Object... values) {

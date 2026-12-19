@@ -2,8 +2,8 @@ package com.feitai.crm.mapper;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.access.LoginUser;
 import org.apache.ibatis.annotations.Param;
 
 public interface DataInitializerMapper {
@@ -95,13 +95,17 @@ public interface DataInitializerMapper {
             @Param("orgId") Long orgId,
             @Param("positionId") Long positionId);
 
-    List<Long> findAdminUsers();
+    LoginUser findAdminUser();
 
     int insertAdminUser(
             @Param("employeeId") Long employeeId,
             @Param("passwordHash") String passwordHash);
 
     Long findAdminUserId();
+
+    int updateAdminPassword(
+            @Param("userId") Long userId,
+            @Param("passwordHash") String passwordHash);
 
     Long findCategoryId(@Param("categoryCode") String categoryCode);
 

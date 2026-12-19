@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Map;
 
 import com.feitai.crm.mapper.DashboardMapper;
+import com.feitai.crm.model.dashboard.DashboardSummary;
+import com.feitai.crm.model.dashboard.OrganizationDistributionRow;
+import com.feitai.crm.model.dashboard.OrganizationStat;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -17,36 +20,29 @@ public class DashboardService {
         this.dashboardMapper = dashboardMapper;
     }
 
-    public Map<String, Object> summary() {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("employees", dashboardMapper.countEmployees());
-        body.put("organizations", dashboardMapper.countOrganizations());
-        body.put("roles", dashboardMapper.countRoles());
-        body.put("permissions", dashboardMapper.countPermissions());
-        body.put("activeAccounts", dashboardMapper.countActiveAccounts());
-        body.put("inventoryValue", dashboardMapper.inventoryValue());
-        body.put("lowStockLines", dashboardMapper.countLowStockLines());
-        body.put("pendingPurchaseOrders", dashboardMapper.countPendingPurchaseOrders());
-        body.put("activeWorkOrders", dashboardMapper.countActiveWorkOrders());
-        body.put("pendingSalesOrders", dashboardMapper.countPendingSalesOrders());
-        List<Map<String, Object>> organizationTree = organizationTree();
-        body.put("organizationDistribution", organizationTree);
-        body.put("organizationDistributionTree", organizationTree);
-        body.put("recentEmployees", dashboardMapper.recentEmployees());
+    public DashboardSummary summary() {
+        DashboardSummary body = dashboardMapper.summary();
+        if (body == null) {
+            body = new DashboardSummary();
+        }
+        List<OrganizationDistributionRow> organizationTree = organizationTree();
+        body.setOrganizationDistribution(organizationTree);
+        body.setOrganizationDistributionTree(organizationTree);
+        body.setRecentEmployees(dashboardMapper.recentEmployees());
         return body;
     }
 
-    private List<Map<String, Object>> organizationTree() {
+    private List<OrganizationDistributionRow> organizationTree() {
         Map<Long, OrgStat> byId = new LinkedHashMap<>();
         List<OrgStat> all = new ArrayList<>();
-        for (Map<String, Object> row : dashboardMapper.organizationStats()) {
-            OrgStat stat = new OrgStat();
-            stat.id = ((Number) row.get("id")).longValue();
-            stat.parentId = ((Number) row.get("parent_id")).longValue();
-            stat.name = String.valueOf(row.get("org_name"));
-            stat.orgType = String.valueOf(row.get("org_type"));
-            stat.levelNo = ((Number) row.get("level_no")).intValue();
-            stat.directCount = ((Number) row.get("direct_count")).longValue();
+        for (OrganizationStat row : dashboardMapper.organizationStats()) {
+            OrgStat stat = new OrgStat(
+                    row.getId(),
+                    row.getParentId(),
+                    row.getName(),
+                    row.getOrgType(),
+                    row.getLevelNo(),
+                    row.getDirectCount());
             all.add(stat);
             byId.put(stat.id, stat);
         }
@@ -60,7 +56,7 @@ public class DashboardService {
             }
         }
 
-        List<Map<String, Object>> flattened = new ArrayList<>();
+        List<OrganizationDistributionRow> flattened = new ArrayList<>();
         for (OrgStat root : roots) {
             flatten(root, 0, flattened);
         }
@@ -75,17 +71,20 @@ public class DashboardService {
         return total;
     }
 
-    private void flatten(OrgStat stat, int depth, List<Map<String, Object>> result) {
-        Map<String, Object> row = new LinkedHashMap<>();
-        row.put("id", stat.id);
-        row.put("parentId", stat.parentId);
-        row.put("name", stat.name);
-        row.put("orgType", stat.orgType);
-        row.put("levelNo", stat.levelNo);
-        row.put("depth", depth);
-        row.put("directCount", stat.directCount);
-        row.put("totalCount", calculateTotal(stat));
-        row.put("childrenCount", stat.children.size());
+    private void flatten(
+            OrgStat stat,
+            int depth,
+            List<OrganizationDistributionRow> result) {
+        OrganizationDistributionRow row = new OrganizationDistributionRow(
+                stat.id,
+                stat.parentId,
+                stat.name,
+                stat.orgType,
+                stat.levelNo,
+                depth,
+                stat.directCount,
+                calculateTotal(stat),
+                stat.children.size());
         result.add(row);
         for (OrgStat child : stat.children) {
             flatten(child, depth + 1, result);
@@ -100,6 +99,21 @@ public class DashboardService {
         int levelNo;
         long directCount;
         List<OrgStat> children = new ArrayList<>();
+
+        OrgStat(
+                Long id,
+                Long parentId,
+                String name,
+                String orgType,
+                Integer levelNo,
+                Long directCount) {
+            this.id = id;
+            this.parentId = parentId;
+            this.name = name;
+            this.orgType = orgType;
+            this.levelNo = levelNo;
+            this.directCount = directCount == null ? 0L : directCount;
+        }
     }
 }
 

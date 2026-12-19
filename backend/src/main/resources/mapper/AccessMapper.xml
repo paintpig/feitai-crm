@@ -4,22 +4,52 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.feitai.crm.mapper.AccessMapper">
 
-    <select id="findLoginUser" resultType="java.util.LinkedHashMap">
-        SELECT id, password_hash AS passwordHash, status
+    <select id="findLoginUser" resultType="com.feitai.crm.model.access.LoginUser">
+        SELECT id,
+               username,
+               password_hash AS passwordHash,
+               status,
+               failed_login_count AS failedLoginCount,
+               locked_until AS lockedUntil
         FROM sys_user
         WHERE username = #{username} AND deleted = 0
         LIMIT 1
     </select>
 
-    <select id="findCurrentUser" resultType="java.util.LinkedHashMap">
+    <select id="findCurrentUser" resultType="com.feitai.crm.model.access.CurrentUserRow">
         SELECT u.id,
                u.employee_id AS employeeId,
                u.username,
                u.must_change_password AS mustChangePassword,
+               u.token_version AS tokenVersion,
                e.full_name AS fullName
         FROM sys_user u
         LEFT JOIN hr_employee e ON e.id = u.employee_id AND e.deleted = 0
-        WHERE u.id = #{userId} AND u.status = 1 AND u.deleted = 0
+        WHERE u.id = #{userId}
+          AND u.status = 1
+          AND u.deleted = 0
+          AND (u.locked_until IS NULL OR u.locked_until &lt;= NOW())
+    </select>
+
+    <select id="findNextAuthorizationChange" resultType="java.lang.Long">
+        SELECT UNIX_TIMESTAMP(MIN(boundary_at))
+        FROM (
+            SELECT ur.effective_from AS boundary_at
+            FROM sys_user_role ur
+            WHERE ur.user_id = #{userId}
+              AND ur.status = 1
+              AND ur.deleted = 0
+              AND ur.effective_from IS NOT NULL
+              AND ur.effective_from &gt; NOW()
+            UNION ALL
+            SELECT ur.effective_to AS boundary_at
+            FROM sys_user_role ur
+            WHERE ur.user_id = #{userId}
+              AND ur.status = 1
+              AND ur.deleted = 0
+              AND ur.effective_to IS NOT NULL
+              AND ur.effective_to &gt; NOW()
+        ) authorization_boundary
     </select>
 
     <select id="findRoleCodes" resultType="java.lang.String">
@@ -46,9 +76,16 @@
           AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
     </select>
 
-    <select id="findMenus" resultType="java.util.LinkedHashMap">
-        SELECT id, parent_id, permission_code, permission_name, permission_type,
-               route_path, component_path, icon, sort_no
+    <select id="findMenus" resultType="com.feitai.crm.model.access.MenuItem">
+        SELECT id,
+               parent_id AS parentId,
+               permission_code AS permissionCode,
+               permission_name AS permissionName,
+               permission_type AS permissionType,
+               route_path AS routePath,
+               component_path AS componentPath,
+               icon,
+               sort_no AS sortNo
         FROM sys_permission
         WHERE deleted = 0
           AND status = 1
@@ -60,4 +97,33 @@
           </foreach>
         ORDER BY sort_no, id
     </select>
+
+    <update id="registerFailedLogin">
+        UPDATE sys_user
+        SET locked_until = CASE
+                WHEN failed_login_count + 1 &gt;= 5
+                    THEN DATE_ADD(NOW(), INTERVAL 15 MINUTE)
+                ELSE locked_until
+            END,
+            failed_login_count = failed_login_count + 1
+        WHERE id = #{userId} AND deleted = 0
+    </update>
+
+    <update id="registerLoginSuccess">
+        UPDATE sys_user
+        SET failed_login_count = 0,
+            locked_until = NULL,
+            last_login_at = NOW()
+        WHERE id = #{userId} AND deleted = 0
+    </update>
+
+    <update id="updatePassword">
+        UPDATE sys_user
+        SET password_hash = #{passwordHash},
+            must_change_password = 0,
+            failed_login_count = 0,
+            locked_until = NULL,
+            token_version = token_version + 1
+        WHERE id = #{userId} AND deleted = 0
+    </update>
 </mapper>

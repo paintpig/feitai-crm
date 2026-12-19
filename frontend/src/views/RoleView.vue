@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
-import { can } from '../auth'
+import { can, loadCurrentUser } from '../auth'
 import { buildTree } from '../utils/tree'
 
 const loading = ref(false)
@@ -96,6 +96,7 @@ async function submitRole() {
     }
     ElMessage.success(editingId.value ? '角色已更新' : '角色已创建')
     dialogVisible.value = false
+    await loadCurrentUser(true)
     await load()
   } catch (error) {
     ElMessage.error(error.message)
@@ -114,6 +115,7 @@ async function savePermissions() {
       ids: [...new Set([...checked, ...halfChecked])],
     })
     ElMessage.success('角色权限已保存')
+    await loadCurrentUser(true)
     await load()
   } catch (error) {
     ElMessage.error(error.message)
@@ -130,6 +132,7 @@ async function removeRole(role) {
     await api.delete(`/roles/${role.id}`)
     if (selectedRole.value?.id === role.id) selectedRole.value = null
     ElMessage.success('角色已删除')
+    await loadCurrentUser(true)
     await load()
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') ElMessage.error(error.message)

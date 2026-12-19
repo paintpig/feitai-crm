@@ -1,11 +1,11 @@
 package com.feitai.crm.service;
 
 import java.util.List;
-import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
 import com.feitai.crm.dto.ApiDtos;
 import com.feitai.crm.mapper.PositionMapper;
+import com.feitai.crm.model.position.PositionView;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -18,11 +18,11 @@ public class PositionService {
         this.positionMapper = positionMapper;
     }
 
-    public List<Map<String, Object>> list() {
+    public List<PositionView> list() {
         return positionMapper.list();
     }
 
-    public Map<String, Object> create(ApiDtos.PositionRequest request) {
+    public PositionView create(ApiDtos.PositionRequest request) {
         positionMapper.insert(
                 request.positionCode.trim(),
                 request.positionName.trim(),
@@ -32,7 +32,7 @@ public class PositionService {
         return getByCode(request.positionCode.trim());
     }
 
-    public Map<String, Object> update(Long id, ApiDtos.PositionRequest request) {
+    public PositionView update(Long id, ApiDtos.PositionRequest request) {
         if (positionMapper.update(
                 id,
                 request.positionCode.trim(),
@@ -55,8 +55,8 @@ public class PositionService {
         }
     }
 
-    private Map<String, Object> getByCode(String code) {
-        Map<String, Object> row = positionMapper.findByCode(code);
+    private PositionView getByCode(String code) {
+        PositionView row = positionMapper.findByCode(code);
         if (row == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "岗位不存在");
         }

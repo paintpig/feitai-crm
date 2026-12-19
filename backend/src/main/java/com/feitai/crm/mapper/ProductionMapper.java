@@ -3,19 +3,32 @@ package com.feitai.crm.mapper;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.production.BomSnapshotSource;
+import com.feitai.crm.model.production.ProductionMaterial;
+import com.feitai.crm.model.production.ProductionOutstandingMaterial;
+import com.feitai.crm.model.production.ProductionReport;
+import com.feitai.crm.model.production.ProductionSummary;
+import com.feitai.crm.model.production.ProductionWorkOrderLock;
+import com.feitai.crm.model.production.WorkOrderView;
 import org.apache.ibatis.annotations.Param;
 
 public interface ProductionMapper {
 
-    List<Map<String, Object>> workOrders();
+    List<WorkOrderView> workOrders(
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
 
-    Long countByStatus(@Param("status") String status);
+    long countWorkOrders(@Param("keyword") String keyword);
 
-    List<Map<String, Object>> materials(@Param("workOrderId") Long workOrderId);
+    ProductionSummary statusSummary();
 
-    List<Map<String, Object>> reports(@Param("workOrderId") Long workOrderId);
+    WorkOrderView workOrder(@Param("id") Long id);
+
+    List<ProductionMaterial> materials(@Param("workOrderId") Long workOrderId);
+
+    List<ProductionReport> reports(@Param("workOrderId") Long workOrderId);
 
     Integer activeBomMatchCount(
             @Param("bomId") Long bomId,
@@ -35,7 +48,7 @@ public interface ProductionMapper {
 
     Long findWorkOrderIdByNo(@Param("workOrderNo") String workOrderNo);
 
-    List<Map<String, Object>> bomSnapshotSource(@Param("bomId") Long bomId);
+    List<BomSnapshotSource> bomSnapshotSource(@Param("bomId") Long bomId);
 
     int insertBomSnapshot(
             @Param("workOrderId") Long workOrderId,
@@ -43,11 +56,12 @@ public interface ProductionMapper {
             @Param("requiredQuantity") BigDecimal requiredQuantity,
             @Param("unitCost") BigDecimal unitCost);
 
-    List<Map<String, Object>> lockedOrder(@Param("id") Long id);
+    ProductionWorkOrderLock lockedOrder(@Param("id") Long id);
 
     int releaseWorkOrder(@Param("id") Long id);
 
-    List<Map<String, Object>> outstandingMaterials(@Param("workOrderId") Long workOrderId);
+    List<ProductionOutstandingMaterial> outstandingMaterials(
+            @Param("workOrderId") Long workOrderId);
 
     int insertIssue(
             @Param("issueNo") String issueNo,

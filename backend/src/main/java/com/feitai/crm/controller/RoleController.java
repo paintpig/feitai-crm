@@ -1,15 +1,17 @@
 package com.feitai.crm.controller;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import javax.validation.Valid;
 
 import com.feitai.crm.dto.ApiDtos;
+import com.feitai.crm.model.role.RoleView;
+import com.feitai.crm.security.CurrentUser;
 import com.feitai.crm.service.RoleService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,30 +34,35 @@ public class RoleController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('role:view')")
-    public List<Map<String, Object>> list() {
+    public List<RoleView> list() {
         return service.list();
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('role:edit')")
-    public Map<String, Object> create(@Valid @RequestBody ApiDtos.RoleRequest request) {
-        return service.create(request);
+    public RoleView create(
+            @Valid @RequestBody ApiDtos.RoleRequest request,
+            @AuthenticationPrincipal CurrentUser user) {
+        return service.create(request, user);
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('role:edit')")
-    public Map<String, Object> update(
+    public RoleView update(
             @PathVariable Long id,
-            @Valid @RequestBody ApiDtos.RoleRequest request) {
-        return service.update(id, request);
+            @Valid @RequestBody ApiDtos.RoleRequest request,
+            @AuthenticationPrincipal CurrentUser user) {
+        return service.update(id, request, user);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAuthority('role:edit')")
-    public void delete(@PathVariable Long id) {
-        service.delete(id);
+    public void delete(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CurrentUser user) {
+        service.delete(id, user);
     }
 
     @GetMapping("/{id}/permissions")
@@ -67,8 +74,11 @@ public class RoleController {
     @PutMapping("/{id}/permissions")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAuthority('role:edit')")
-    public void permissions(@PathVariable Long id, @Valid @RequestBody ApiDtos.IdListRequest request) {
-        service.replacePermissions(id, request.ids);
+    public void permissions(
+            @PathVariable Long id,
+            @Valid @RequestBody ApiDtos.IdListRequest request,
+            @AuthenticationPrincipal CurrentUser user) {
+        service.replacePermissions(id, request.ids, user);
     }
 }
 

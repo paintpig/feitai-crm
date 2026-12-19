@@ -1,11 +1,12 @@
 package com.feitai.crm.controller;
 
-import java.util.List;
-import java.util.Map;
-
 import javax.validation.Valid;
 
+import com.feitai.crm.common.PageResult;
 import com.feitai.crm.dto.ErpDtos;
+import com.feitai.crm.model.production.ProductionSummary;
+import com.feitai.crm.model.production.WorkOrderDetail;
+import com.feitai.crm.model.production.WorkOrderView;
 import com.feitai.crm.security.CurrentUser;
 import com.feitai.crm.service.ProductionService;
 import org.springframework.http.HttpStatus;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,26 +33,29 @@ public class ProductionController {
 
     @GetMapping("/summary")
     @PreAuthorize("hasAuthority('production:view')")
-    public Map<String, Object> productionSummary() {
+    public ProductionSummary productionSummary() {
         return productionService.summary();
     }
 
     @GetMapping("/work-orders")
     @PreAuthorize("hasAuthority('production:view')")
-    public List<Map<String, Object>> workOrders() {
-        return productionService.workOrders();
+    public PageResult<WorkOrderView> workOrders(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer pageSize) {
+        return productionService.workOrders(keyword, page, pageSize);
     }
 
     @GetMapping("/work-orders/{id}")
     @PreAuthorize("hasAuthority('production:view')")
-    public Map<String, Object> workOrder(@PathVariable Long id) {
+    public WorkOrderDetail workOrder(@PathVariable Long id) {
         return productionService.detail(id);
     }
 
     @PostMapping("/work-orders")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('production:edit')")
-    public Map<String, Object> createWorkOrder(
+    public WorkOrderDetail createWorkOrder(
             @Valid @RequestBody ErpDtos.WorkOrderRequest request,
             @AuthenticationPrincipal CurrentUser user) {
         return productionService.create(request, user);
@@ -58,13 +63,13 @@ public class ProductionController {
 
     @PostMapping("/work-orders/{id}/release")
     @PreAuthorize("hasAuthority('production:edit')")
-    public Map<String, Object> releaseWorkOrder(@PathVariable Long id) {
+    public WorkOrderDetail releaseWorkOrder(@PathVariable Long id) {
         return productionService.release(id);
     }
 
     @PostMapping("/work-orders/{id}/issue")
     @PreAuthorize("hasAuthority('production:edit')")
-    public Map<String, Object> issueWorkOrder(
+    public WorkOrderDetail issueWorkOrder(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
         return productionService.issue(id, user);
@@ -72,7 +77,7 @@ public class ProductionController {
 
     @PostMapping("/work-orders/{id}/report")
     @PreAuthorize("hasAuthority('production:edit')")
-    public Map<String, Object> reportWorkOrder(
+    public WorkOrderDetail reportWorkOrder(
             @PathVariable Long id,
             @RequestBody(required = false) ErpDtos.ProductionActionRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -84,7 +89,7 @@ public class ProductionController {
 
     @PostMapping("/work-orders/{id}/finish")
     @PreAuthorize("hasAuthority('production:edit')")
-    public Map<String, Object> finishWorkOrder(
+    public WorkOrderDetail finishWorkOrder(
             @PathVariable Long id,
             @RequestBody(required = false) ErpDtos.ProductionActionRequest request,
             @AuthenticationPrincipal CurrentUser user) {

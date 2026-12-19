@@ -4,10 +4,16 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.common.PageParams;
+import com.feitai.crm.common.PageResult;
 import com.feitai.crm.mapper.InventoryMapper;
+import com.feitai.crm.model.inventory.InventoryLogView;
+import com.feitai.crm.model.inventory.InventoryStockRow;
+import com.feitai.crm.model.inventory.InventoryStockView;
+import com.feitai.crm.model.inventory.InventorySummary;
+import com.feitai.crm.model.inventory.MaterialStockView;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,12 +27,38 @@ public class InventoryService {
         this.mapper = mapper;
     }
 
-    public List<Map<String, Object>> list() {
-        return mapper.stocks();
+    public PageResult<InventoryStockView> list(
+            String keyword,
+            Integer requestedPage,
+            Integer requestedPageSize) {
+        int page = PageParams.page(requestedPage);
+        int pageSize = PageParams.pageSize(requestedPageSize);
+        String search = searchKeyword(keyword);
+        long total = mapper.countStocks(search);
+        return new PageResult<>(
+                mapper.stocks(search, PageParams.offset(page, pageSize), pageSize),
+                total,
+                page,
+                pageSize);
     }
 
-    public List<Map<String, Object>> logs() {
-        return mapper.logs();
+    public PageResult<InventoryLogView> logs(
+            String keyword,
+            Integer requestedPage,
+            Integer requestedPageSize) {
+        int page = PageParams.page(requestedPage);
+        int pageSize = PageParams.pageSize(requestedPageSize);
+        String search = searchKeyword(keyword);
+        long total = mapper.countLogs(search);
+        return new PageResult<>(
+                mapper.logs(search, PageParams.offset(page, pageSize), pageSize),
+                total,
+                page,
+                pageSize);
+    }
+
+    public InventorySummary summary() {
+        return mapper.summary();
     }
 
     @Transactional
@@ -93,10 +125,10 @@ public class InventoryService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "库存变动数量不能为 0");
         }
 
-        List<StockRow> rows = stockRows(mapper.exactStockForUpdate(
-                materialId, warehouseId, safeLocationId, safeBatchNo));
+        List<InventoryStockRow> rows = mapper.exactStockForUpdate(
+                materialId, warehouseId, safeLocationId, safeBatchNo);
 
-        BigDecimal oldQuantity = rows.isEmpty() ? BigDecimal.ZERO : rows.get(0).quantity;
+        BigDecimal oldQuantity = rows.isEmpty() ? BigDecimal.ZERO : rows.get(0).getQuantity();
         BigDecimal newQuantity = oldQuantity.add(safeDelta);
         if (newQuantity.compareTo(BigDecimal.ZERO) < 0) {
             throw new ApiException(
@@ -105,7 +137,7 @@ public class InventoryService {
                             + oldQuantity.stripTrailingZeros().toPlainString());
         }
 
-        BigDecimal oldCost = rows.isEmpty() ? BigDecimal.ZERO : rows.get(0).unitCost;
+        BigDecimal oldCost = rows.isEmpty() ? BigDecimal.ZERO : rows.get(0).getUnitCost();
         BigDecimal newCost = oldCost;
         BigDecimal incomingCost = ErpSupport.decimal(unitCost);
         if (safeDelta.compareTo(BigDecimal.ZERO) > 0 && incomingCost.compareTo(BigDecimal.ZERO) > 0) {
@@ -123,11 +155,11 @@ public class InventoryService {
                     newQuantity,
                     newCost);
         } else {
-            StockRow row = rows.get(0);
-            if (newQuantity.compareTo(row.lockedQuantity) < 0) {
+            InventoryStockRow row = rows.get(0);
+            if (newQuantity.compareTo(row.getLockedQuantity()) < 0) {
                 throw new ApiException(HttpStatus.CONFLICT, "可用库存不足，存在已锁定库存");
             }
-            mapper.updateStock(row.id, newQuantity, newCost, oldQuantity);
+            mapper.updateStock(row.getId(), newQuantity, newCost, oldQuantity);
         }
 
         mapper.insertStockLog(
@@ -188,10 +220,10 @@ public class InventoryService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "出库数量必须大于 0");
         }
 
-        List<StockRow> rows = stockRows(mapper.fifoStockForUpdate(materialId, warehouseId));
+        List<InventoryStockRow> rows = mapper.fifoStockForUpdate(materialId, warehouseId);
 
         BigDecimal available = rows.stream()
-                .map(row -> row.quantity.subtract(row.lockedQuantity))
+                .map(row -> row.getQuantity().subtract(row.getLockedQuantity()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         if (available.compareTo(remaining) < 0) {
             throw new ApiException(
@@ -203,11 +235,11 @@ public class InventoryService {
         }
 
         BigDecimal lastBalance = BigDecimal.ZERO;
-        for (StockRow row : rows) {
+        for (InventoryStockRow row : rows) {
             if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
                 break;
             }
-            BigDecimal availableInRow = row.quantity.subtract(row.lockedQuantity);
+            BigDecimal availableInRow = row.getQuantity().subtract(row.getLockedQuantity());
             if (availableInRow.compareTo(BigDecimal.ZERO) <= 0) {
                 continue;
             }
@@ -215,10 +247,10 @@ public class InventoryService {
             lastBalance = changeStockExact(
                     materialId,
                     warehouseId,
-                    row.locationId,
-                    row.batchNo,
+                    row.getLocationId(),
+                    row.getBatchNo(),
                     allocated.negate(),
-                    unitCost == null ? row.unitCost : unitCost,
+                    unitCost == null ? row.getUnitCost() : unitCost,
                     bizType,
                     bizNo,
                     bizId,
@@ -229,48 +261,16 @@ public class InventoryService {
         return lastBalance;
     }
 
-    public List<Map<String, Object>> materialStock(Long materialId) {
+    public List<MaterialStockView> materialStock(Long materialId) {
         if (materialId == null) {
             return Collections.emptyList();
         }
         return mapper.materialStock(materialId);
     }
 
-    private List<StockRow> stockRows(List<Map<String, Object>> rows) {
-        return rows.stream().map(this::stockRow).collect(java.util.stream.Collectors.toList());
-    }
-
-    private StockRow stockRow(Map<String, Object> row) {
-        return new StockRow(
-                ((Number) row.get("id")).longValue(),
-                (BigDecimal) row.get("quantity"),
-                (BigDecimal) row.get("lockedQuantity"),
-                (BigDecimal) row.get("unitCost"),
-                ((Number) row.get("locationId")).longValue(),
-                row.get("batchNo") == null ? "" : String.valueOf(row.get("batchNo")));
-    }
-
-    private static class StockRow {
-        private final long id;
-        private final BigDecimal quantity;
-        private final BigDecimal lockedQuantity;
-        private final BigDecimal unitCost;
-        private final long locationId;
-        private final String batchNo;
-
-        private StockRow(
-                long id,
-                BigDecimal quantity,
-                BigDecimal lockedQuantity,
-                BigDecimal unitCost,
-                long locationId,
-                String batchNo) {
-            this.id = id;
-            this.quantity = quantity;
-            this.lockedQuantity = lockedQuantity;
-            this.unitCost = unitCost;
-            this.locationId = locationId;
-            this.batchNo = batchNo == null ? "" : batchNo;
-        }
+    private String searchKeyword(String keyword) {
+        return org.springframework.util.StringUtils.hasText(keyword)
+                ? "%" + keyword.trim() + "%"
+                : null;
     }
 }

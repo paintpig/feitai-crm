@@ -1,7 +1,6 @@
 package com.feitai.crm.controller;
 
-import java.util.Map;
-
+import com.feitai.crm.model.dashboard.DashboardSummary;
 import com.feitai.crm.service.DashboardService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,7 +19,7 @@ public class DashboardController {
 
     @GetMapping("/summary")
     @PreAuthorize("hasAuthority('dashboard:view')")
-    public Map<String, Object> summary() {
+    public DashboardSummary summary() {
         return service.summary();
     }
 }

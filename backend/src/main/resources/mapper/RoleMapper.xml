@@ -4,14 +4,14 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.feitai.crm.mapper.RoleMapper">
 
-    <select id="list" resultType="java.util.LinkedHashMap">
+    <select id="list" resultType="com.feitai.crm.model.role.RoleView">
         SELECT r.id,
                r.role_code AS roleCode,
                r.role_name AS roleName,
                r.built_in AS builtIn,
                r.status,
                r.remark,
-               (SELECT COUNT(*)
+               (SELECT COUNT(DISTINCT ur.user_id)
                 FROM sys_user_role ur
                 WHERE ur.role_id = r.id AND ur.status = 1 AND ur.deleted = 0) AS userCount
         FROM sys_role r
@@ -60,7 +60,7 @@
         VALUES (#{roleId}, #{permissionId})
     </insert>
 
-    <select id="findByCode" resultType="java.util.LinkedHashMap">
+    <select id="findByCode" resultType="com.feitai.crm.model.role.RoleView">
         SELECT id,
                role_code AS roleCode,
                role_name AS roleName,
@@ -71,7 +71,7 @@
         WHERE role_code = #{roleCode} AND deleted = 0
     </select>
 
-    <select id="find" resultType="java.util.LinkedHashMap">
+    <select id="find" resultType="com.feitai.crm.model.role.RoleView">
         SELECT id,
                role_code AS roleCode,
                role_name AS roleName,
@@ -80,5 +80,24 @@
                remark
         FROM sys_role
         WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <select id="findRolePermissionCodes" resultType="java.lang.String">
+        SELECT DISTINCT p.permission_code
+        FROM sys_role_permission rp
+        JOIN sys_permission p ON p.id = rp.permission_id
+            AND p.deleted = 0 AND p.status = 1
+        WHERE rp.role_id = #{roleId} AND rp.deleted = 0
+    </select>
+
+    <select id="findPermissionCodes" resultType="java.lang.String">
+        SELECT DISTINCT permission_code
+        FROM sys_permission
+        WHERE deleted = 0
+          AND status = 1
+          AND id IN
+          <foreach collection="permissionIds" item="permissionId" open="(" separator="," close=")">
+              #{permissionId}
+          </foreach>
     </select>
 </mapper>

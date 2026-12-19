@@ -1,8 +1,8 @@
 package com.feitai.crm.service;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
+import com.feitai.crm.model.access.LoginResponse;
+import com.feitai.crm.model.access.PermissionsView;
+import com.feitai.crm.model.access.UserView;
 import com.feitai.crm.security.CurrentUser;
 import com.feitai.crm.security.JwtService;
 import org.springframework.stereotype.Service;
@@ -18,23 +18,31 @@ public class AuthService {
         this.jwtService = jwtService;
     }
 
-    public Map<String, Object> login(String username, String password) {
+    public LoginResponse login(String username, String password) {
         CurrentUser user = accessService.authenticate(username, password);
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("token", jwtService.issue(user.userId, user.username));
-        body.put("user", userView(user));
-        return body;
+        return new LoginResponse(
+                jwtService.issue(user.userId, user.username, user.tokenVersion),
+                userView(user));
     }
 
-    public Map<String, Object> userView(CurrentUser user) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("userId", user.userId);
-        body.put("employeeId", user.employeeId);
-        body.put("username", user.username);
-        body.put("fullName", user.fullName);
-        body.put("mustChangePassword", user.mustChangePassword);
-        body.putAll(accessService.permissionsView(user));
-        return body;
+    public void changePassword(
+            CurrentUser user,
+            String currentPassword,
+            String newPassword) {
+        accessService.changePassword(user, currentPassword, newPassword);
+    }
+
+    public UserView userView(CurrentUser user) {
+        PermissionsView permissions = accessService.permissionsView(user);
+        return new UserView(
+                user.userId,
+                user.employeeId,
+                user.username,
+                user.fullName,
+                user.mustChangePassword,
+                permissions.getPermissions(),
+                permissions.getRoles(),
+                permissions.getMenus());
     }
 }
 

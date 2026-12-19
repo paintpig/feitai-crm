@@ -1,13 +1,13 @@
 package com.feitai.crm.mapper;
 
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.permission.PermissionResource;
 import org.apache.ibatis.annotations.Param;
 
 public interface PermissionMapper {
 
-    List<Map<String, Object>> list();
+    List<PermissionResource> list();
 
     int insert(
             @Param("parentId") Long parentId,
@@ -48,5 +48,5 @@ public interface PermissionMapper {
 
     Long findIdByCode(@Param("permissionCode") String permissionCode);
 
-    Map<String, Object> find(@Param("id") Long id);
+    PermissionResource find(@Param("id") Long id);
 }

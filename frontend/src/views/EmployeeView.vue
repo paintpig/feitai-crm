@@ -2,13 +2,18 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
-import { can } from '../auth'
+import { can, loadCurrentUser } from '../auth'
+import TablePagination from '../components/TablePagination.vue'
+import { pageFrom } from '../utils/erp'
 import { buildTree } from '../utils/tree'
 
 const loading = ref(false)
 const saving = ref(false)
 const keyword = ref('')
 const rows = ref([])
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
 const organizations = ref([])
 const positions = ref([])
 const dialogVisible = ref(false)
@@ -65,13 +70,34 @@ function defaultForm() {
 async function load() {
   loading.value = true
   try {
-    const query = keyword.value.trim() ? `?keyword=${encodeURIComponent(keyword.value.trim())}` : ''
-    rows.value = await api.get(`/employees${query}`)
+    const params = new URLSearchParams({
+      page: String(page.value),
+      pageSize: String(pageSize.value),
+    })
+    if (keyword.value.trim()) params.set('keyword', keyword.value.trim())
+    const result = pageFrom(await api.get(`/employees?${params}`))
+    rows.value = result.items
+    total.value = result.total
+    if (!rows.value.length && total.value > 0 && page.value > 1) {
+      page.value = 1
+      await load()
+    }
   } catch (error) {
     ElMessage.error(error.message)
   } finally {
     loading.value = false
   }
+}
+
+function search() {
+  page.value = 1
+  load()
+}
+
+function changePage(next) {
+  page.value = next.page
+  pageSize.value = next.pageSize
+  load()
 }
 
 async function openCreate() {
@@ -118,6 +144,7 @@ async function submit() {
     }
     ElMessage.success(editingId.value ? '员工档案已更新' : '员工及账号已创建')
     dialogVisible.value = false
+    await loadCurrentUser(true)
     await load()
   } catch (error) {
     ElMessage.error(error.message)
@@ -135,6 +162,7 @@ async function remove(row) {
     )
     await api.delete(`/employees/${row.id}`)
     ElMessage.success('员工已删除')
+    await loadCurrentUser(true)
     await load()
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') ElMessage.error(error.message)
@@ -158,10 +186,10 @@ onMounted(load)
           clearable
           placeholder="搜索姓名、工号或账号"
           style="width: 240px"
-          @keyup.enter="load"
-          @clear="load"
+          @keyup.enter="search"
+          @clear="search"
         />
-        <el-button @click="load">查询</el-button>
+        <el-button @click="search">查询</el-button>
         <el-button v-if="can('employee:edit')" type="primary" @click="openCreate">新增员工</el-button>
       </div>
     </div>
@@ -199,6 +227,12 @@ onMounted(load)
         </template>
       </el-table-column>
     </el-table>
+    <TablePagination
+      :page="page"
+      :page-size="pageSize"
+      :total="total"
+      @change="changePage"
+    />
   </section>
 
   <el-dialog
@@ -279,7 +313,7 @@ onMounted(load)
             v-model="form.initialPassword"
             type="password"
             show-password
-            placeholder="至少 8 位"
+            placeholder="12-72 位，首次登录后必须修改"
           />
         </el-form-item>
         <el-form-item label="账号状态">

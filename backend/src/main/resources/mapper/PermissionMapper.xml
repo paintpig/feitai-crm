@@ -20,7 +20,7 @@
         status
     </sql>
 
-    <select id="list" resultType="java.util.LinkedHashMap">
+    <select id="list" resultType="com.feitai.crm.model.permission.PermissionResource">
         SELECT <include refid="permissionColumns"/>
         FROM sys_permission
         WHERE deleted = 0
@@ -77,7 +77,7 @@
         WHERE permission_code = #{permissionCode} AND deleted = 0
     </select>
 
-    <select id="find" resultType="java.util.LinkedHashMap">
+    <select id="find" resultType="com.feitai.crm.model.permission.PermissionResource">
         SELECT <include refid="permissionColumns"/>
         FROM sys_permission
         WHERE id = #{id} AND deleted = 0

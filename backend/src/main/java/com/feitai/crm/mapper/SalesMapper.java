@@ -3,17 +3,57 @@ package com.feitai.crm.mapper;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.sales.SalesDeliveryForReturn;
+import com.feitai.crm.model.sales.SalesDeliveryItem;
+import com.feitai.crm.model.sales.SalesDeliveryLock;
+import com.feitai.crm.model.sales.SalesDeliveryReference;
+import com.feitai.crm.model.sales.SalesDeliveryView;
+import com.feitai.crm.model.sales.SalesOrderForDelivery;
+import com.feitai.crm.model.sales.SalesOrderReference;
+import com.feitai.crm.model.sales.SalesOrderView;
+import com.feitai.crm.model.sales.SalesOutstandingItem;
+import com.feitai.crm.model.sales.SalesReturnItem;
+import com.feitai.crm.model.sales.SalesReturnLock;
+import com.feitai.crm.model.sales.SalesReturnOutstandingItem;
+import com.feitai.crm.model.sales.SalesReturnView;
+import com.feitai.crm.model.sales.SalesSummary;
 import org.apache.ibatis.annotations.Param;
 
 public interface SalesMapper {
 
-    List<Map<String, Object>> orders();
+    List<SalesOrderView> orders(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
 
-    List<Map<String, Object>> deliveries();
+    long countOrders(@Param("keyword") String keyword);
 
-    List<Map<String, Object>> returns();
+    List<SalesDeliveryView> deliveries(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    long countDeliveries(@Param("keyword") String keyword);
+
+    List<SalesReturnView> returns(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    long countReturns(@Param("keyword") String keyword);
+
+    List<SalesOrderReference> orderReferences(@Param("keyword") String keyword);
+
+    List<SalesDeliveryReference> deliveryReferences(@Param("keyword") String keyword);
+
+    SalesSummary summary();
+
+    SalesOrderView orderById(@Param("id") Long id);
+
+    SalesDeliveryView deliveryById(@Param("id") Long id);
+
+    SalesReturnView returnById(@Param("id") Long id);
 
     int insertSalesOrder(
             @Param("orderNo") String orderNo,
@@ -34,9 +74,9 @@ public interface SalesMapper {
             @Param("amount") BigDecimal amount,
             @Param("remark") String remark);
 
-    List<Map<String, Object>> orderForDelivery(@Param("orderId") Long orderId);
+    SalesOrderForDelivery orderForDelivery(@Param("orderId") Long orderId);
 
-    List<Map<String, Object>> outstandingDeliveryItems(@Param("orderId") Long orderId);
+    List<SalesOutstandingItem> outstandingDeliveryItems(@Param("orderId") Long orderId);
 
     int insertDelivery(
             @Param("deliveryNo") String deliveryNo,
@@ -56,9 +96,9 @@ public interface SalesMapper {
             @Param("quantity") BigDecimal quantity,
             @Param("unitPrice") BigDecimal unitPrice);
 
-    List<Map<String, Object>> lockedDelivery(@Param("deliveryId") Long deliveryId);
+    SalesDeliveryLock lockedDelivery(@Param("deliveryId") Long deliveryId);
 
-    List<Map<String, Object>> deliveryItems(@Param("deliveryId") Long deliveryId);
+    List<SalesDeliveryItem> deliveryItems(@Param("deliveryId") Long deliveryId);
 
     int addDeliveredQuantity(
             @Param("orderItemId") Long orderItemId,
@@ -72,9 +112,9 @@ public interface SalesMapper {
             @Param("orderId") Long orderId,
             @Param("status") String status);
 
-    List<Map<String, Object>> deliveryForReturn(@Param("deliveryId") Long deliveryId);
+    SalesDeliveryForReturn deliveryForReturn(@Param("deliveryId") Long deliveryId);
 
-    List<Map<String, Object>> outstandingReturnItems(@Param("deliveryId") Long deliveryId);
+    List<SalesReturnOutstandingItem> outstandingReturnItems(@Param("deliveryId") Long deliveryId);
 
     int insertReturn(
             @Param("returnNo") String returnNo,
@@ -94,9 +134,9 @@ public interface SalesMapper {
             @Param("quantity") BigDecimal quantity,
             @Param("unitPrice") BigDecimal unitPrice);
 
-    List<Map<String, Object>> lockedReturn(@Param("returnId") Long returnId);
+    SalesReturnLock lockedReturn(@Param("returnId") Long returnId);
 
-    List<Map<String, Object>> returnItems(@Param("returnId") Long returnId);
+    List<SalesReturnItem> returnItems(@Param("returnId") Long returnId);
 
     int addReturnedQuantity(
             @Param("deliveryItemId") Long deliveryItemId,

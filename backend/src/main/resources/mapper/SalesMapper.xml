@@ -4,44 +4,237 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.feitai.crm.mapper.SalesMapper">
 
-    <select id="orders" resultType="java.util.LinkedHashMap">
+    <select id="countOrders" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sal_order o
+        JOIN erp_customer c ON c.id = o.customer_id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                o.order_no LIKE #{keyword}
+                OR c.customer_name LIKE #{keyword}
+                OR o.status LIKE #{keyword}
+            </if>
+        </where>
+    </select>
+
+    <select id="orders" resultType="com.feitai.crm.model.sales.SalesOrderView">
         SELECT o.id, o.order_no AS orderNo, o.customer_id AS customerId,
                c.customer_name AS customerName, o.order_date AS orderDate,
                o.delivery_date AS deliveryDate, o.status, o.total_amount AS totalAmount,
                o.remark, o.created_at AS createdAt,
-               (SELECT COUNT(*) FROM sal_order_item i WHERE i.order_id = o.id) AS itemCount,
-               (SELECT COALESCE(SUM(i.delivered_quantity), 0) FROM sal_order_item i
-                    WHERE i.order_id = o.id) AS deliveredQuantity
-        FROM sal_order o JOIN erp_customer c ON c.id = o.customer_id
+               COALESCE(i.item_count, 0) AS itemCount,
+               COALESCE(i.delivered_quantity, 0) AS deliveredQuantity
+        FROM sal_order o
+        JOIN erp_customer c ON c.id = o.customer_id
+        LEFT JOIN (
+            SELECT order_id, COUNT(*) AS item_count,
+                   SUM(delivered_quantity) AS delivered_quantity
+            FROM sal_order_item
+            GROUP BY order_id
+        ) i ON i.order_id = o.id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                o.order_no LIKE #{keyword}
+                OR c.customer_name LIKE #{keyword}
+                OR o.status LIKE #{keyword}
+            </if>
+        </where>
         ORDER BY o.id DESC
+        LIMIT #{limit} OFFSET #{offset}
     </select>
 
-    <select id="deliveries" resultType="java.util.LinkedHashMap">
+    <select id="countDeliveries" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sal_delivery d
+        JOIN sal_order o ON o.id = d.order_id
+        JOIN erp_customer c ON c.id = d.customer_id
+        JOIN erp_warehouse w ON w.id = d.warehouse_id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                d.delivery_no LIKE #{keyword}
+                OR o.order_no LIKE #{keyword}
+                OR c.customer_name LIKE #{keyword}
+                OR w.warehouse_name LIKE #{keyword}
+                OR d.status LIKE #{keyword}
+            </if>
+        </where>
+    </select>
+
+    <select id="deliveries" resultType="com.feitai.crm.model.sales.SalesDeliveryView">
         SELECT d.id, d.delivery_no AS deliveryNo, d.order_id AS orderId,
                o.order_no AS orderNo, d.customer_id AS customerId,
                c.customer_name AS customerName, d.delivery_date AS deliveryDate,
                d.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
                d.status, d.remark, d.created_at AS createdAt,
-               (SELECT COUNT(*) FROM sal_delivery_item i WHERE i.delivery_id = d.id) AS itemCount
+               COALESCE(i.item_count, 0) AS itemCount
         FROM sal_delivery d
         JOIN sal_order o ON o.id = d.order_id
         JOIN erp_customer c ON c.id = d.customer_id
         JOIN erp_warehouse w ON w.id = d.warehouse_id
+        LEFT JOIN (
+            SELECT delivery_id, COUNT(*) AS item_count
+            FROM sal_delivery_item
+            GROUP BY delivery_id
+        ) i ON i.delivery_id = d.id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                d.delivery_no LIKE #{keyword}
+                OR o.order_no LIKE #{keyword}
+                OR c.customer_name LIKE #{keyword}
+                OR w.warehouse_name LIKE #{keyword}
+                OR d.status LIKE #{keyword}
+            </if>
+        </where>
         ORDER BY d.id DESC
+        LIMIT #{limit} OFFSET #{offset}
     </select>
 
-    <select id="returns" resultType="java.util.LinkedHashMap">
+    <select id="countReturns" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sal_return r
+        JOIN sal_delivery d ON d.id = r.delivery_id
+        JOIN erp_customer c ON c.id = r.customer_id
+        JOIN erp_warehouse w ON w.id = r.warehouse_id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                r.return_no LIKE #{keyword}
+                OR d.delivery_no LIKE #{keyword}
+                OR c.customer_name LIKE #{keyword}
+                OR w.warehouse_name LIKE #{keyword}
+                OR r.reason LIKE #{keyword}
+                OR r.status LIKE #{keyword}
+            </if>
+        </where>
+    </select>
+
+    <select id="returns" resultType="com.feitai.crm.model.sales.SalesReturnView">
         SELECT r.id, r.return_no AS returnNo, r.delivery_id AS deliveryId,
                d.delivery_no AS deliveryNo, r.customer_id AS customerId,
                c.customer_name AS customerName, r.return_date AS returnDate,
                r.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
                r.reason, r.status, r.created_at AS createdAt,
-               (SELECT COUNT(*) FROM sal_return_item i WHERE i.return_id = r.id) AS itemCount
+               COALESCE(i.item_count, 0) AS itemCount
         FROM sal_return r
         JOIN sal_delivery d ON d.id = r.delivery_id
         JOIN erp_customer c ON c.id = r.customer_id
         JOIN erp_warehouse w ON w.id = r.warehouse_id
+        LEFT JOIN (
+            SELECT return_id, COUNT(*) AS item_count
+            FROM sal_return_item
+            GROUP BY return_id
+        ) i ON i.return_id = r.id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                r.return_no LIKE #{keyword}
+                OR d.delivery_no LIKE #{keyword}
+                OR c.customer_name LIKE #{keyword}
+                OR w.warehouse_name LIKE #{keyword}
+                OR r.reason LIKE #{keyword}
+                OR r.status LIKE #{keyword}
+            </if>
+        </where>
         ORDER BY r.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="orderReferences" resultType="com.feitai.crm.model.sales.SalesOrderReference">
+        SELECT o.id, o.order_no AS orderNo, o.customer_id AS customerId,
+               c.customer_name AS customerName, o.order_date AS orderDate,
+               o.delivery_date AS deliveryDate, o.status, o.total_amount AS totalAmount
+        FROM sal_order o
+        JOIN erp_customer c ON c.id = o.customer_id
+        WHERE o.status NOT IN ('CANCELLED', 'CLOSED')
+          AND EXISTS (
+              SELECT 1 FROM sal_order_item i
+              WHERE i.order_id = o.id AND i.delivered_quantity &lt; i.quantity
+          )
+        <if test="keyword != null and keyword != ''">
+            AND (o.order_no LIKE #{keyword} OR c.customer_name LIKE #{keyword})
+        </if>
+        ORDER BY o.id DESC
+        LIMIT 100
+    </select>
+
+    <select id="deliveryReferences" resultType="com.feitai.crm.model.sales.SalesDeliveryReference">
+        SELECT d.id, d.delivery_no AS deliveryNo, d.order_id AS orderId,
+               o.order_no AS orderNo, d.customer_id AS customerId,
+               c.customer_name AS customerName, d.delivery_date AS deliveryDate,
+               d.status
+        FROM sal_delivery d
+        JOIN sal_order o ON o.id = d.order_id
+        JOIN erp_customer c ON c.id = d.customer_id
+        WHERE d.status = 'POSTED'
+          AND EXISTS (
+              SELECT 1 FROM sal_delivery_item i
+              WHERE i.delivery_id = d.id AND i.returned_quantity &lt; i.quantity
+          )
+        <if test="keyword != null and keyword != ''">
+            AND (d.delivery_no LIKE #{keyword} OR o.order_no LIKE #{keyword}
+                 OR c.customer_name LIKE #{keyword})
+        </if>
+        ORDER BY d.id DESC
+        LIMIT 100
+    </select>
+
+    <select id="summary" resultType="com.feitai.crm.model.sales.SalesSummary">
+        SELECT
+            (SELECT COUNT(*) FROM sal_order) AS orders,
+            (SELECT COUNT(*) FROM sal_delivery WHERE status NOT IN ('POSTED', 'CANCELLED'))
+                AS pendingDeliveries,
+            (SELECT COUNT(*) FROM sal_return) AS returns
+    </select>
+
+    <select id="orderById" resultType="com.feitai.crm.model.sales.SalesOrderView">
+        SELECT o.id, o.order_no AS orderNo, o.customer_id AS customerId,
+               c.customer_name AS customerName, o.order_date AS orderDate,
+               o.delivery_date AS deliveryDate, o.status, o.total_amount AS totalAmount,
+               o.remark, o.created_at AS createdAt,
+               COALESCE(i.item_count, 0) AS itemCount,
+               COALESCE(i.delivered_quantity, 0) AS deliveredQuantity
+        FROM sal_order o
+        JOIN erp_customer c ON c.id = o.customer_id
+        LEFT JOIN (
+            SELECT order_id, COUNT(*) AS item_count,
+                   SUM(delivered_quantity) AS delivered_quantity
+            FROM sal_order_item GROUP BY order_id
+        ) i ON i.order_id = o.id
+        WHERE o.id = #{id}
+    </select>
+
+    <select id="deliveryById" resultType="com.feitai.crm.model.sales.SalesDeliveryView">
+        SELECT d.id, d.delivery_no AS deliveryNo, d.order_id AS orderId,
+               o.order_no AS orderNo, d.customer_id AS customerId,
+               c.customer_name AS customerName, d.delivery_date AS deliveryDate,
+               d.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               d.status, d.remark, d.created_at AS createdAt,
+               COALESCE(i.item_count, 0) AS itemCount
+        FROM sal_delivery d
+        JOIN sal_order o ON o.id = d.order_id
+        JOIN erp_customer c ON c.id = d.customer_id
+        JOIN erp_warehouse w ON w.id = d.warehouse_id
+        LEFT JOIN (
+            SELECT delivery_id, COUNT(*) AS item_count
+            FROM sal_delivery_item GROUP BY delivery_id
+        ) i ON i.delivery_id = d.id
+        WHERE d.id = #{id}
+    </select>
+
+    <select id="returnById" resultType="com.feitai.crm.model.sales.SalesReturnView">
+        SELECT r.id, r.return_no AS returnNo, r.delivery_id AS deliveryId,
+               d.delivery_no AS deliveryNo, r.customer_id AS customerId,
+               c.customer_name AS customerName, r.return_date AS returnDate,
+               r.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               r.reason, r.status, r.created_at AS createdAt,
+               COALESCE(i.item_count, 0) AS itemCount
+        FROM sal_return r
+        JOIN sal_delivery d ON d.id = r.delivery_id
+        JOIN erp_customer c ON c.id = r.customer_id
+        JOIN erp_warehouse w ON w.id = r.warehouse_id
+        LEFT JOIN (
+            SELECT return_id, COUNT(*) AS item_count
+            FROM sal_return_item GROUP BY return_id
+        ) i ON i.return_id = r.id
+        WHERE r.id = #{id}
     </select>
 
     <insert id="insertSalesOrder">
@@ -62,12 +255,12 @@
         VALUES (#{orderId}, #{materialId}, #{quantity}, 0, #{unitPrice}, #{amount}, #{remark})
     </insert>
 
-    <select id="orderForDelivery" resultType="java.util.LinkedHashMap">
+    <select id="orderForDelivery" resultType="com.feitai.crm.model.sales.SalesOrderForDelivery">
         SELECT id, customer_id AS customerId, status
         FROM sal_order WHERE id = #{orderId}
     </select>
 
-    <select id="outstandingDeliveryItems" resultType="java.util.LinkedHashMap">
+    <select id="outstandingDeliveryItems" resultType="com.feitai.crm.model.sales.SalesOutstandingItem">
         SELECT id, material_id AS materialId,
                (quantity - delivered_quantity) AS quantity, unit_price AS unitPrice
         FROM sal_order_item
@@ -93,13 +286,13 @@
         VALUES (#{deliveryId}, #{orderItemId}, #{materialId}, #{quantity}, 0, #{unitPrice})
     </insert>
 
-    <select id="lockedDelivery" resultType="java.util.LinkedHashMap">
+    <select id="lockedDelivery" resultType="com.feitai.crm.model.sales.SalesDeliveryLock">
         SELECT id, delivery_no AS deliveryNo, order_id AS orderId,
                warehouse_id AS warehouseId, status
         FROM sal_delivery WHERE id = #{deliveryId} FOR UPDATE
     </select>
 
-    <select id="deliveryItems" resultType="java.util.LinkedHashMap">
+    <select id="deliveryItems" resultType="com.feitai.crm.model.sales.SalesDeliveryItem">
         SELECT id, order_item_id AS orderItemId, material_id AS materialId,
                quantity, unit_price AS unitPrice
         FROM sal_delivery_item WHERE delivery_id = #{deliveryId} ORDER BY id
@@ -124,12 +317,12 @@
         UPDATE sal_order SET status = #{status} WHERE id = #{orderId}
     </update>
 
-    <select id="deliveryForReturn" resultType="java.util.LinkedHashMap">
+    <select id="deliveryForReturn" resultType="com.feitai.crm.model.sales.SalesDeliveryForReturn">
         SELECT id, customer_id AS customerId, status
         FROM sal_delivery WHERE id = #{deliveryId}
     </select>
 
-    <select id="outstandingReturnItems" resultType="java.util.LinkedHashMap">
+    <select id="outstandingReturnItems" resultType="com.feitai.crm.model.sales.SalesReturnOutstandingItem">
         SELECT id, material_id AS materialId,
                (quantity - returned_quantity) AS quantity, unit_price AS unitPrice
         FROM sal_delivery_item
@@ -155,12 +348,12 @@
         VALUES (#{returnId}, #{deliveryItemId}, #{materialId}, #{quantity}, #{unitPrice})
     </insert>
 
-    <select id="lockedReturn" resultType="java.util.LinkedHashMap">
+    <select id="lockedReturn" resultType="com.feitai.crm.model.sales.SalesReturnLock">
         SELECT id, return_no AS returnNo, warehouse_id AS warehouseId, status
         FROM sal_return WHERE id = #{returnId} FOR UPDATE
     </select>
 
-    <select id="returnItems" resultType="java.util.LinkedHashMap">
+    <select id="returnItems" resultType="com.feitai.crm.model.sales.SalesReturnItem">
         SELECT id, delivery_item_id AS deliveryItemId, material_id AS materialId,
                quantity, unit_price AS unitPrice
         FROM sal_return_item WHERE return_id = #{returnId} ORDER BY id

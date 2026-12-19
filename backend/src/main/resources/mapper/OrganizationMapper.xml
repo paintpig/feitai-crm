@@ -20,13 +20,13 @@
         LEFT JOIN hr_employee e ON e.id = o.leader_employee_id
     </sql>
 
-    <select id="list" resultType="java.util.LinkedHashMap">
+    <select id="list" resultType="com.feitai.crm.model.organization.OrganizationView">
         <include refid="organizationView"/>
         WHERE o.deleted = 0
         ORDER BY o.level_no, o.sort_no, o.id
     </select>
 
-    <select id="find" resultType="java.util.LinkedHashMap">
+    <select id="find" resultType="com.feitai.crm.model.organization.OrganizationView">
         <include refid="organizationView"/>
         WHERE o.id = #{id} AND o.deleted = 0
     </select>
@@ -50,7 +50,7 @@
         WHERE id = #{id} AND deleted = 0
     </select>
 
-    <select id="findPathAndLevel" resultType="java.util.LinkedHashMap">
+    <select id="findPathAndLevel" resultType="com.feitai.crm.model.organization.OrganizationPath">
         SELECT tree_path AS treePath, level_no AS levelNo
         FROM sys_org_unit
         WHERE id = #{id} AND deleted = 0

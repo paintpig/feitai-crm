@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { auth, loadCurrentUser } from './auth'
+import { auth, loadCurrentUser, logout } from './auth'
 import AdminLayout from './layout/AdminLayout.vue'
 
 const routes = [
@@ -8,6 +8,11 @@ const routes = [
     name: 'login',
     component: () => import('./views/LoginView.vue'),
     meta: { public: true },
+  },
+  {
+    path: '/change-password',
+    name: 'change-password',
+    component: () => import('./views/ChangePasswordView.vue'),
   },
   {
     path: '/',
@@ -110,18 +115,33 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   if (to.meta.public) {
-    if (to.name === 'login' && auth.token) return '/dashboard'
+    if (to.name === 'login' && auth.token) {
+      try {
+        const user = await loadCurrentUser(true)
+        return user?.mustChangePassword ? '/change-password' : '/dashboard'
+      } catch {
+        logout()
+        return true
+      }
+    }
     return true
   }
   if (!auth.token) return { name: 'login', query: { redirect: to.fullPath } }
 
   try {
-    const user = await loadCurrentUser()
+    const user = await loadCurrentUser(true)
+    if (user?.mustChangePassword && to.name !== 'change-password') {
+      return '/change-password'
+    }
+    if (!user?.mustChangePassword && to.name === 'change-password') {
+      return '/dashboard'
+    }
     if (to.meta.permission && !user?.permissions?.includes(to.meta.permission)) {
       return '/dashboard'
     }
     return true
   } catch {
+    logout()
     return { name: 'login' }
   }
 })

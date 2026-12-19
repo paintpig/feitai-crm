@@ -4,28 +4,121 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.feitai.crm.mapper.WarehouseMapper">
 
-    <select id="countActiveFreezes" resultType="long">
-        SELECT COUNT(*) FROM wh_stock_freeze WHERE status = 'ACTIVE'
+    <select id="summary" resultType="com.feitai.crm.model.warehouse.WarehouseSummary">
+        SELECT
+            st.stockLineCount,
+            st.totalQuantity,
+            st.availableQuantity,
+            st.frozenQuantity,
+            st.stockValue,
+            f.activeFreezeCount,
+            t.draftTransferCount,
+            c.pendingCheckCount,
+            o.draftOtherIoCount,
+            a.draftAdjustmentCount
+        FROM (
+            SELECT COUNT(*) AS stockLineCount,
+                   COALESCE(SUM(s.quantity), 0) AS totalQuantity,
+                   COALESCE(SUM(s.quantity - s.locked_quantity), 0) AS availableQuantity,
+                   COALESCE(SUM(s.locked_quantity), 0) AS frozenQuantity,
+                   COALESCE(SUM(s.quantity * s.unit_cost), 0) AS stockValue
+            FROM inv_stock s
+            JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0
+            JOIN erp_warehouse w ON w.id = s.warehouse_id AND w.deleted = 0
+            WHERE s.quantity &lt;&gt; 0
+        ) st
+        CROSS JOIN (
+            SELECT COUNT(*) AS activeFreezeCount
+            FROM wh_stock_freeze
+            WHERE status = 'ACTIVE'
+        ) f
+        CROSS JOIN (
+            SELECT COUNT(*) AS draftTransferCount
+            FROM wh_transfer_main
+            WHERE status = 'DRAFT'
+        ) t
+        CROSS JOIN (
+            SELECT COUNT(*) AS pendingCheckCount
+            FROM wh_check_main
+            WHERE status IN ('DRAFT', 'SUBMITTED')
+        ) c
+        CROSS JOIN (
+            SELECT COUNT(*) AS draftOtherIoCount
+            FROM wh_other_io_main
+            WHERE status = 'DRAFT'
+        ) o
+        CROSS JOIN (
+            SELECT COUNT(*) AS draftAdjustmentCount
+            FROM wh_adjust_main
+            WHERE status = 'DRAFT'
+        ) a
     </select>
 
-    <select id="countDraftTransfers" resultType="long">
-        SELECT COUNT(*) FROM wh_transfer_main WHERE status = 'DRAFT'
+    <sql id="balanceFrom">
+        FROM inv_stock s
+        JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0
+        JOIN erp_warehouse w ON w.id = s.warehouse_id AND w.deleted = 0
+        LEFT JOIN erp_location l ON l.id = s.location_id
+    </sql>
+
+    <sql id="balanceKeyword">
+        <if test="keyword != null">
+            AND (m.material_code LIKE #{keyword}
+                 OR m.material_name LIKE #{keyword}
+                 OR w.warehouse_code LIKE #{keyword}
+                 OR w.warehouse_name LIKE #{keyword}
+                 OR l.location_code LIKE #{keyword}
+                 OR l.location_name LIKE #{keyword}
+                 OR s.batch_no LIKE #{keyword})
+        </if>
+    </sql>
+
+    <select id="countBalances" resultType="long">
+        SELECT COUNT(*)
+        <include refid="balanceFrom"/>
+        WHERE s.quantity &lt;&gt; 0
+        <include refid="balanceKeyword"/>
     </select>
 
-    <select id="countPendingChecks" resultType="long">
-        SELECT COUNT(*) FROM wh_check_main
-        WHERE status IN ('DRAFT', 'SUBMITTED')
+    <select id="balances" resultType="com.feitai.crm.model.warehouse.WarehouseBalance">
+        SELECT s.id, s.material_id AS materialId, m.material_code AS materialCode,
+               m.material_name AS materialName, m.specification, m.unit_code AS unitCode,
+               s.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               s.location_id AS locationId, COALESCE(l.location_code, '-') AS locationCode,
+               COALESCE(l.location_name, '默认库位') AS locationName,
+               s.batch_no AS batchNo, s.expire_date AS expireDate,
+               s.received_at AS receivedAt, s.quantity,
+               s.locked_quantity AS lockedQuantity,
+               (s.quantity - s.locked_quantity) AS availableQuantity,
+               s.unit_cost AS unitCost, (s.quantity * s.unit_cost) AS stockAmount,
+               m.safety_stock AS safetyStock,
+               CASE WHEN s.quantity &lt;= m.safety_stock THEN 1 ELSE 0 END AS belowSafety,
+               s.updated_at AS updatedAt
+        <include refid="balanceFrom"/>
+        WHERE s.quantity &lt;&gt; 0
+        <include refid="balanceKeyword"/>
+        ORDER BY m.material_code, w.warehouse_code,
+                 COALESCE(s.received_at, s.updated_at), s.id
+        LIMIT #{offset}, #{pageSize}
     </select>
 
-    <select id="countDraftOtherIo" resultType="long">
-        SELECT COUNT(*) FROM wh_other_io_main WHERE status = 'DRAFT'
+    <select id="balanceOptions" resultType="com.feitai.crm.model.warehouse.WarehouseBalanceOption">
+        SELECT s.id, s.material_id AS materialId, m.material_code AS materialCode,
+               m.material_name AS materialName, m.unit_code AS unitCode,
+               s.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               s.location_id AS locationId,
+               COALESCE(l.location_name, '默认库位') AS locationName,
+               s.batch_no AS batchNo, s.quantity,
+               s.locked_quantity AS lockedQuantity,
+               (s.quantity - s.locked_quantity) AS availableQuantity
+        <include refid="balanceFrom"/>
+        WHERE (s.quantity - s.locked_quantity) &gt; 0
+        <include refid="balanceKeyword"/>
+        ORDER BY m.material_code, w.warehouse_code, s.id
+        LIMIT 50
     </select>
 
-    <select id="countDraftAdjustments" resultType="long">
-        SELECT COUNT(*) FROM wh_adjust_main WHERE status = 'DRAFT'
-    </select>
-
-    <select id="locations" resultType="java.util.LinkedHashMap">
+    <select id="locations" resultType="com.feitai.crm.model.warehouse.WarehouseLocation">
         SELECT id, warehouse_id AS warehouseId, location_code AS locationCode,
                location_name AS locationName, status
         FROM erp_location
@@ -38,8 +131,7 @@
           AND location_code = #{locationCode}
     </select>
 
-    <insert id="insertLocationRow" parameterType="map"
-            useGeneratedKeys="true" keyProperty="id">
+    <insert id="insertLocationRow" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO erp_location
             (warehouse_id, location_code, location_name, status)
         VALUES
@@ -70,7 +162,7 @@
         WHERE id = #{id}
     </update>
 
-    <select id="freezes" resultType="java.util.LinkedHashMap">
+    <sql id="freezeColumns">
         SELECT f.id, f.freeze_no AS freezeNo, f.stock_id AS stockId,
                f.freeze_type AS freezeType,
                f.initial_quantity AS initialQuantity, f.quantity, f.status,
@@ -86,13 +178,56 @@
                s.locked_quantity AS lockedQuantity,
                (s.quantity - s.locked_quantity) AS availableQuantity,
                u.username AS createdByName
+    </sql>
+
+    <sql id="freezeFrom">
         FROM wh_stock_freeze f
         JOIN erp_material m ON m.id = f.material_id
         JOIN erp_warehouse w ON w.id = f.warehouse_id
         LEFT JOIN erp_location l ON l.id = f.location_id
         LEFT JOIN sys_user u ON u.id = f.created_by
         JOIN inv_stock s ON s.id = f.stock_id
+    </sql>
+
+    <sql id="freezeKeyword">
+        <if test="keyword != null">
+            AND (f.freeze_no LIKE #{keyword}
+                 OR f.freeze_type LIKE #{keyword}
+                 OR f.source_no LIKE #{keyword}
+                 OR f.remark LIKE #{keyword}
+                 OR f.status LIKE #{keyword}
+                 OR m.material_code LIKE #{keyword}
+                 OR m.material_name LIKE #{keyword}
+                 OR w.warehouse_code LIKE #{keyword}
+                 OR w.warehouse_name LIKE #{keyword}
+                 OR l.location_code LIKE #{keyword}
+                 OR l.location_name LIKE #{keyword}
+                 OR f.batch_no LIKE #{keyword})
+        </if>
+    </sql>
+
+    <select id="countFreezes" resultType="long">
+        SELECT COUNT(*)
+        <include refid="freezeFrom"/>
+        <where>
+            <include refid="freezeKeyword"/>
+        </where>
+    </select>
+
+    <select id="freezes" resultType="com.feitai.crm.model.warehouse.WarehouseFreeze">
+        <include refid="freezeColumns"/>
+        <include refid="freezeFrom"/>
+        <where>
+            <include refid="freezeKeyword"/>
+        </where>
         ORDER BY f.id DESC
+        LIMIT #{offset}, #{pageSize}
+    </select>
+
+    <select id="freezeById" resultType="com.feitai.crm.model.warehouse.WarehouseFreeze">
+        <include refid="freezeColumns"/>
+        <include refid="freezeFrom"/>
+        WHERE f.id = #{id}
     </select>
 
     <update id="increaseLockedQuantity">
@@ -101,8 +236,7 @@
         WHERE id = #{stockId}
     </update>
 
-    <insert id="insertFreezeRow" parameterType="map"
-            useGeneratedKeys="true" keyProperty="id">
+    <insert id="insertFreezeRow" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO wh_stock_freeze
             (freeze_no, stock_id, material_id, warehouse_id, location_id,
              batch_no, freeze_type, initial_quantity, quantity, status,
@@ -110,10 +244,10 @@
         VALUES
             (#{freezeNo}, #{stockId}, #{materialId}, #{warehouseId}, #{locationId},
              #{batchNo}, #{freezeType}, #{quantity}, #{quantity}, 'ACTIVE',
-             #{sourceNo}, #{remark}, #{userId})
+             #{sourceNo}, #{remark}, #{createdBy})
     </insert>
 
-    <select id="lockedFreeze" resultType="java.util.LinkedHashMap">
+    <select id="lockedFreeze" resultType="com.feitai.crm.model.warehouse.WarehouseFreeze">
         SELECT id, stock_id AS stockId, quantity, status,
                freeze_type AS freezeType
         FROM wh_stock_freeze
@@ -136,7 +270,7 @@
         WHERE id = #{id}
     </update>
 
-    <select id="transfers" resultType="java.util.LinkedHashMap">
+    <sql id="transferColumns">
         SELECT m.id, m.transfer_no AS transferNo,
                m.transfer_date AS transferDate,
                m.from_warehouse_id AS fromWarehouseId,
@@ -147,22 +281,66 @@
                m.created_at AS createdAt, m.posted_at AS postedAt,
                m.reversed_at AS reversedAt,
                m.reversal_reason AS reversalReason,
-               (SELECT COUNT(*) FROM wh_transfer_item i
-                WHERE i.transfer_id = m.id) AS itemCount
+               COALESCE(i.item_count, 0) AS itemCount
+    </sql>
+
+    <sql id="transferFrom">
         FROM wh_transfer_main m
         JOIN erp_warehouse fw ON fw.id = m.from_warehouse_id
         JOIN erp_warehouse tw ON tw.id = m.to_warehouse_id
-        ORDER BY m.id DESC
+        LEFT JOIN (
+            SELECT transfer_id, COUNT(*) AS item_count
+            FROM wh_transfer_item
+            GROUP BY transfer_id
+        ) i ON i.transfer_id = m.id
+    </sql>
+
+    <sql id="transferKeyword">
+        <if test="keyword != null">
+            AND (m.transfer_no LIKE #{keyword}
+                 OR m.status LIKE #{keyword}
+                 OR m.remark LIKE #{keyword}
+                 OR m.transfer_date LIKE #{keyword}
+                 OR fw.warehouse_code LIKE #{keyword}
+                 OR fw.warehouse_name LIKE #{keyword}
+                 OR tw.warehouse_code LIKE #{keyword}
+                 OR tw.warehouse_name LIKE #{keyword})
+        </if>
+    </sql>
+
+    <select id="countTransfers" resultType="long">
+        SELECT COUNT(*)
+        FROM wh_transfer_main m
+        JOIN erp_warehouse fw ON fw.id = m.from_warehouse_id
+        JOIN erp_warehouse tw ON tw.id = m.to_warehouse_id
+        <where>
+            <include refid="transferKeyword"/>
+        </where>
     </select>
 
-    <insert id="insertTransferRow" parameterType="map"
-            useGeneratedKeys="true" keyProperty="id">
+    <select id="transfers" resultType="com.feitai.crm.model.warehouse.WarehouseTransfer">
+        <include refid="transferColumns"/>
+        <include refid="transferFrom"/>
+        <where>
+            <include refid="transferKeyword"/>
+        </where>
+        ORDER BY m.id DESC
+        LIMIT #{offset}, #{pageSize}
+    </select>
+
+    <select id="transferById" resultType="com.feitai.crm.model.warehouse.WarehouseTransfer">
+        <include refid="transferColumns"/>
+        <include refid="transferFrom"/>
+        WHERE m.id = #{id}
+    </select>
+
+    <insert id="insertTransferRow" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO wh_transfer_main
             (transfer_no, transfer_date, from_warehouse_id, to_warehouse_id,
              status, total_quantity, remark, created_by)
         VALUES
-            (#{transferNo}, #{transferDate}, #{fromWarehouseId}, #{toWarehouseId},
-             'DRAFT', #{totalQuantity}, #{remark}, #{userId})
+             (#{transferNo}, #{transferDate}, #{fromWarehouseId}, #{toWarehouseId},
+              'DRAFT', #{totalQuantity}, #{remark}, #{createdBy})
     </insert>
 
     <insert id="insertTransferItem">
@@ -191,7 +369,7 @@
         WHERE id = #{id}
     </update>
 
-    <select id="checks" resultType="java.util.LinkedHashMap">
+    <sql id="checkColumns">
         SELECT c.id, c.check_no AS checkNo, c.check_date AS checkDate,
                c.warehouse_id AS warehouseId,
                w.warehouse_name AS warehouseName,
@@ -201,15 +379,74 @@
                c.total_difference AS totalDifference, c.remark,
                c.created_at AS createdAt, c.submitted_at AS submittedAt,
                c.posted_at AS postedAt,
-               (SELECT COUNT(*) FROM wh_check_item i
-                WHERE i.check_id = c.id) AS itemCount
+               COALESCE(i.item_count, 0) AS itemCount
+    </sql>
+
+    <sql id="checkFrom">
         FROM wh_check_main c
         JOIN erp_warehouse w ON w.id = c.warehouse_id
         LEFT JOIN erp_location l ON l.id = c.location_id
-        ORDER BY c.id DESC
+        LEFT JOIN (
+            SELECT check_id, COUNT(*) AS item_count
+            FROM wh_check_item
+            GROUP BY check_id
+        ) i ON i.check_id = c.id
+    </sql>
+
+    <sql id="checkKeyword">
+        <if test="keyword != null">
+            AND (c.check_no LIKE #{keyword}
+                 OR c.status LIKE #{keyword}
+                 OR c.remark LIKE #{keyword}
+                 OR c.check_date LIKE #{keyword}
+                 OR w.warehouse_code LIKE #{keyword}
+                 OR w.warehouse_name LIKE #{keyword}
+                 OR l.location_code LIKE #{keyword}
+                 OR l.location_name LIKE #{keyword})
+        </if>
+    </sql>
+
+    <select id="countChecks" resultType="long">
+        SELECT COUNT(*)
+        FROM wh_check_main c
+        JOIN erp_warehouse w ON w.id = c.warehouse_id
+        LEFT JOIN erp_location l ON l.id = c.location_id
+        <where>
+            <include refid="checkKeyword"/>
+        </where>
     </select>
 
-    <select id="checkItems" resultType="java.util.LinkedHashMap">
+    <select id="checks" resultType="com.feitai.crm.model.warehouse.WarehouseCheck">
+        <include refid="checkColumns"/>
+        <include refid="checkFrom"/>
+        <where>
+            <include refid="checkKeyword"/>
+        </where>
+        ORDER BY c.id DESC
+        LIMIT #{offset}, #{pageSize}
+    </select>
+
+    <select id="checkById" resultType="com.feitai.crm.model.warehouse.WarehouseCheckDetail">
+        <include refid="checkColumns"/>
+        <include refid="checkFrom"/>
+        WHERE c.id = #{id}
+    </select>
+
+    <select id="checkTotalsByCheckIds" resultType="com.feitai.crm.model.warehouse.WarehouseCheckUnitTotal">
+        SELECT i.check_id AS checkId, m.unit_code AS unitCode,
+               COALESCE(SUM(i.actual_quantity), 0) AS actualQuantity,
+               COALESCE(SUM(i.difference_quantity), 0) AS differenceQuantity
+        FROM wh_check_item i
+        JOIN erp_material m ON m.id = i.material_id
+        WHERE i.check_id IN
+        <foreach collection="checkIds" item="checkId" open="(" separator="," close=")">
+            #{checkId}
+        </foreach>
+        GROUP BY i.check_id, m.unit_code
+        ORDER BY i.check_id, m.unit_code
+    </select>
+
+    <select id="checkItems" resultType="com.feitai.crm.model.warehouse.WarehouseCheckItem">
         SELECT i.id, i.stock_id AS stockId, i.line_no AS lineNo,
                i.material_id AS materialId, m.material_code AS materialCode,
                m.material_name AS materialName, m.unit_code AS unitCode,
@@ -226,7 +463,7 @@
         ORDER BY i.line_no
     </select>
 
-    <select id="checkStocks" resultType="java.util.LinkedHashMap">
+    <select id="checkStocks" resultType="com.feitai.crm.model.warehouse.WarehouseCheckStock">
         SELECT id, material_id AS materialId, warehouse_id AS warehouseId,
                location_id AS locationId, batch_no AS batchNo, quantity
         FROM inv_stock
@@ -238,14 +475,13 @@
         ORDER BY material_id, location_id, batch_no, id
     </select>
 
-    <insert id="insertCheckRow" parameterType="map"
-            useGeneratedKeys="true" keyProperty="id">
+    <insert id="insertCheckRow" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO wh_check_main
             (check_no, check_date, warehouse_id, location_id,
              status, remark, created_by)
         VALUES
-            (#{checkNo}, #{checkDate}, #{warehouseId}, #{locationId},
-             'DRAFT', #{remark}, #{userId})
+             (#{checkNo}, #{checkDate}, #{warehouseId}, #{locationId},
+              'DRAFT', #{remark}, #{createdBy})
     </insert>
 
     <insert id="insertCheckItem">
@@ -257,7 +493,7 @@
              #{locationId}, #{batchNo}, #{bookQuantity})
     </insert>
 
-    <select id="checkItemForUpdate" resultType="java.util.LinkedHashMap">
+    <select id="checkItemForUpdate" resultType="com.feitai.crm.model.warehouse.WarehouseCheckItem">
         SELECT book_quantity AS bookQuantity
         FROM wh_check_item
         WHERE id = #{itemId} AND check_id = #{checkId}
@@ -300,7 +536,7 @@
         WHERE id = #{id}
     </update>
 
-    <select id="postCheckItems" resultType="java.util.LinkedHashMap">
+    <select id="postCheckItems" resultType="com.feitai.crm.model.warehouse.WarehouseCheckItem">
         SELECT id, stock_id AS stockId, material_id AS materialId,
                warehouse_id AS warehouseId, location_id AS locationId,
                batch_no AS batchNo, book_quantity AS bookQuantity,
@@ -312,12 +548,12 @@
     </select>
 
     <insert id="insertAdjustmentFromCheckRow"
-            parameterType="map" useGeneratedKeys="true" keyProperty="id">
+            useGeneratedKeys="true" keyProperty="id">
         INSERT INTO wh_adjust_main
             (adjust_no, adjust_date, source_check_id, status, remark, created_by)
         VALUES
-            (#{adjustNo}, CURRENT_DATE, #{sourceCheckId}, 'DRAFT',
-             #{remark}, #{userId})
+             (#{adjustNo}, CURRENT_DATE, #{sourceCheckId}, 'DRAFT',
+              #{remark}, #{createdBy})
     </insert>
 
     <insert id="insertAdjustmentItem">
@@ -350,25 +586,65 @@
         UPDATE wh_check_main SET status = 'CANCELLED' WHERE id = #{id}
     </update>
 
-    <select id="otherIo" resultType="java.util.LinkedHashMap">
+    <sql id="otherIoColumns">
         SELECT m.id, m.io_no AS ioNo, m.io_type AS ioType,
                m.business_date AS businessDate, m.source_no AS sourceNo,
                m.status, m.total_quantity AS totalQuantity, m.remark,
                m.created_at AS createdAt, m.posted_at AS postedAt,
-               (SELECT COUNT(*) FROM wh_other_io_item i
-                WHERE i.io_id = m.id) AS itemCount
+               COALESCE(i.item_count, 0) AS itemCount
+    </sql>
+
+    <sql id="otherIoFrom">
         FROM wh_other_io_main m
-        ORDER BY m.id DESC
+        LEFT JOIN (
+            SELECT io_id, COUNT(*) AS item_count
+            FROM wh_other_io_item
+            GROUP BY io_id
+        ) i ON i.io_id = m.id
+    </sql>
+
+    <sql id="otherIoKeyword">
+        <if test="keyword != null">
+            AND (m.io_no LIKE #{keyword}
+                 OR m.io_type LIKE #{keyword}
+                 OR m.source_no LIKE #{keyword}
+                 OR m.status LIKE #{keyword}
+                 OR m.remark LIKE #{keyword}
+                 OR m.business_date LIKE #{keyword})
+        </if>
+    </sql>
+
+    <select id="countOtherIo" resultType="long">
+        SELECT COUNT(*)
+        FROM wh_other_io_main m
+        <where>
+            <include refid="otherIoKeyword"/>
+        </where>
     </select>
 
-    <insert id="insertOtherIoRow" parameterType="map"
-            useGeneratedKeys="true" keyProperty="id">
+    <select id="otherIo" resultType="com.feitai.crm.model.warehouse.WarehouseOtherIo">
+        <include refid="otherIoColumns"/>
+        <include refid="otherIoFrom"/>
+        <where>
+            <include refid="otherIoKeyword"/>
+        </where>
+        ORDER BY m.id DESC
+        LIMIT #{offset}, #{pageSize}
+    </select>
+
+    <select id="otherIoById" resultType="com.feitai.crm.model.warehouse.WarehouseOtherIo">
+        <include refid="otherIoColumns"/>
+        <include refid="otherIoFrom"/>
+        WHERE m.id = #{id}
+    </select>
+
+    <insert id="insertOtherIoRow" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO wh_other_io_main
             (io_no, io_type, business_date, source_no, status,
              total_quantity, remark, created_by)
         VALUES
-            (#{ioNo}, #{ioType}, #{businessDate}, #{sourceNo}, 'DRAFT',
-             #{totalQuantity}, #{remark}, #{userId})
+             (#{ioNo}, #{ioType}, #{businessDate}, #{sourceNo}, 'DRAFT',
+              #{totalQuantity}, #{remark}, #{createdBy})
     </insert>
 
     <insert id="insertOtherIoItem">
@@ -380,7 +656,7 @@
              #{batchNo}, #{quantity}, #{unitCost}, #{remark})
     </insert>
 
-    <select id="otherIoItems" resultType="java.util.LinkedHashMap">
+    <select id="otherIoItems" resultType="com.feitai.crm.model.warehouse.WarehouseOtherIoItem">
         SELECT material_id AS materialId, warehouse_id AS warehouseId,
                location_id AS locationId, batch_no AS batchNo,
                quantity, unit_cost AS unitCost
@@ -401,29 +677,69 @@
         UPDATE wh_other_io_main SET status = 'CANCELLED' WHERE id = #{id}
     </update>
 
-    <select id="adjustments" resultType="java.util.LinkedHashMap">
+    <sql id="adjustmentColumns">
         SELECT a.id, a.adjust_no AS adjustNo, a.adjust_date AS adjustDate,
                a.source_check_id AS sourceCheckId,
                c.check_no AS sourceCheckNo, a.status,
                a.total_quantity AS totalQuantity, a.remark,
                a.created_at AS createdAt, a.posted_at AS postedAt,
-               (SELECT COUNT(*) FROM wh_adjust_item i
-                WHERE i.adjust_id = a.id) AS itemCount
+               COALESCE(i.item_count, 0) AS itemCount
+    </sql>
+
+    <sql id="adjustmentFrom">
         FROM wh_adjust_main a
         LEFT JOIN wh_check_main c ON c.id = a.source_check_id
-        ORDER BY a.id DESC
+        LEFT JOIN (
+            SELECT adjust_id, COUNT(*) AS item_count
+            FROM wh_adjust_item
+            GROUP BY adjust_id
+        ) i ON i.adjust_id = a.id
+    </sql>
+
+    <sql id="adjustmentKeyword">
+        <if test="keyword != null">
+            AND (a.adjust_no LIKE #{keyword}
+                 OR a.status LIKE #{keyword}
+                 OR a.remark LIKE #{keyword}
+                 OR a.adjust_date LIKE #{keyword}
+                 OR c.check_no LIKE #{keyword})
+        </if>
+    </sql>
+
+    <select id="countAdjustments" resultType="long">
+        SELECT COUNT(*)
+        FROM wh_adjust_main a
+        LEFT JOIN wh_check_main c ON c.id = a.source_check_id
+        <where>
+            <include refid="adjustmentKeyword"/>
+        </where>
     </select>
 
-    <insert id="insertAdjustmentRow" parameterType="map"
-            useGeneratedKeys="true" keyProperty="id">
+    <select id="adjustments" resultType="com.feitai.crm.model.warehouse.WarehouseAdjustment">
+        <include refid="adjustmentColumns"/>
+        <include refid="adjustmentFrom"/>
+        <where>
+            <include refid="adjustmentKeyword"/>
+        </where>
+        ORDER BY a.id DESC
+        LIMIT #{offset}, #{pageSize}
+    </select>
+
+    <select id="adjustmentById" resultType="com.feitai.crm.model.warehouse.WarehouseAdjustment">
+        <include refid="adjustmentColumns"/>
+        <include refid="adjustmentFrom"/>
+        WHERE a.id = #{id}
+    </select>
+
+    <insert id="insertAdjustmentRow" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO wh_adjust_main
             (adjust_no, adjust_date, status, total_quantity, remark, created_by)
         VALUES
-            (#{adjustNo}, #{adjustDate}, 'DRAFT', #{totalQuantity},
-             #{remark}, #{userId})
+             (#{adjustNo}, #{adjustDate}, 'DRAFT', #{totalQuantity},
+              #{remark}, #{createdBy})
     </insert>
 
-    <select id="adjustmentItems" resultType="java.util.LinkedHashMap">
+    <select id="adjustmentItems" resultType="com.feitai.crm.model.warehouse.WarehouseAdjustmentItem">
         SELECT material_id AS materialId, warehouse_id AS warehouseId,
                location_id AS locationId, batch_no AS batchNo,
                quantity, unit_cost AS unitCost
@@ -444,7 +760,7 @@
         UPDATE wh_adjust_main SET status = 'CANCELLED' WHERE id = #{id}
     </update>
 
-    <select id="lockedStock" resultType="java.util.LinkedHashMap">
+    <select id="lockedStock" resultType="com.feitai.crm.model.warehouse.WarehouseStockRow">
         SELECT id, material_id AS materialId, warehouse_id AS warehouseId,
                location_id AS locationId, batch_no AS batchNo, quantity,
                locked_quantity AS lockedQuantity, unit_cost AS unitCost
@@ -453,7 +769,7 @@
         FOR UPDATE
     </select>
 
-    <select id="lockedTransfer" resultType="java.util.LinkedHashMap">
+    <select id="lockedTransfer" resultType="com.feitai.crm.model.warehouse.WarehouseTransfer">
         SELECT id, transfer_no AS transferNo,
                from_warehouse_id AS fromWarehouseId,
                to_warehouse_id AS toWarehouseId, status
@@ -462,7 +778,7 @@
         FOR UPDATE
     </select>
 
-    <select id="transferItems" resultType="java.util.LinkedHashMap">
+    <select id="transferItems" resultType="com.feitai.crm.model.warehouse.WarehouseTransferItem">
         SELECT i.id, i.material_id AS materialId,
                m.material_code AS materialCode,
                i.from_location_id AS fromLocationId,
@@ -474,21 +790,21 @@
         ORDER BY i.line_no, i.id
     </select>
 
-    <select id="lockedCheck" resultType="java.util.LinkedHashMap">
+    <select id="lockedCheck" resultType="com.feitai.crm.model.warehouse.WarehouseCheck">
         SELECT id, check_no AS checkNo, status
         FROM wh_check_main
         WHERE id = #{id}
         FOR UPDATE
     </select>
 
-    <select id="lockedOtherIo" resultType="java.util.LinkedHashMap">
+    <select id="lockedOtherIo" resultType="com.feitai.crm.model.warehouse.WarehouseOtherIo">
         SELECT id, io_no AS ioNo, io_type AS ioType, status
         FROM wh_other_io_main
         WHERE id = #{id}
         FOR UPDATE
     </select>
 
-    <select id="lockedAdjustment" resultType="java.util.LinkedHashMap">
+    <select id="lockedAdjustment" resultType="com.feitai.crm.model.warehouse.WarehouseAdjustment">
         SELECT id, adjust_no AS adjustNo, status
         FROM wh_adjust_main
         WHERE id = #{id}

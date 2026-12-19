@@ -1,11 +1,17 @@
 package com.feitai.crm.controller;
 
 import java.util.List;
-import java.util.Map;
 
 import javax.validation.Valid;
 
 import com.feitai.crm.dto.ErpDtos;
+import com.feitai.crm.model.master.BomDetailView;
+import com.feitai.crm.model.master.BomView;
+import com.feitai.crm.model.master.CustomerView;
+import com.feitai.crm.model.master.MasterDataOverview;
+import com.feitai.crm.model.master.MaterialView;
+import com.feitai.crm.model.master.SupplierView;
+import com.feitai.crm.model.master.WarehouseView;
 import com.feitai.crm.service.ErpMasterService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,26 +37,26 @@ public class MasterDataController {
 
     @GetMapping
     @PreAuthorize("hasAnyAuthority('master:view','purchase:view','production:view','sales:view','inventory:view','warehouse:view')")
-    public Map<String, Object> overview() {
+    public MasterDataOverview overview() {
         return masterService.overview();
     }
 
     @GetMapping("/materials")
     @PreAuthorize("hasAnyAuthority('master:view','purchase:view','production:view','sales:view','inventory:view','warehouse:view')")
-    public List<Map<String, Object>> materials() {
+    public List<MaterialView> materials() {
         return masterService.materials();
     }
 
     @PostMapping("/materials")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> createMaterial(@Valid @RequestBody ErpDtos.MaterialRequest request) {
+    public MaterialView createMaterial(@Valid @RequestBody ErpDtos.MaterialRequest request) {
         return masterService.createMaterial(request);
     }
 
     @PutMapping("/materials/{id}")
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> updateMaterial(
+    public MaterialView updateMaterial(
             @PathVariable Long id,
             @Valid @RequestBody ErpDtos.MaterialRequest request) {
         return masterService.updateMaterial(id, request);
@@ -65,20 +71,20 @@ public class MasterDataController {
 
     @GetMapping("/suppliers")
     @PreAuthorize("hasAnyAuthority('master:view','purchase:view')")
-    public List<Map<String, Object>> suppliers() {
+    public List<SupplierView> suppliers() {
         return masterService.suppliers();
     }
 
     @PostMapping("/suppliers")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> createSupplier(@Valid @RequestBody ErpDtos.SupplierRequest request) {
+    public SupplierView createSupplier(@Valid @RequestBody ErpDtos.SupplierRequest request) {
         return masterService.createSupplier(request);
     }
 
     @PutMapping("/suppliers/{id}")
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> updateSupplier(
+    public SupplierView updateSupplier(
             @PathVariable Long id,
             @Valid @RequestBody ErpDtos.SupplierRequest request) {
         return masterService.updateSupplier(id, request);
@@ -93,20 +99,20 @@ public class MasterDataController {
 
     @GetMapping("/customers")
     @PreAuthorize("hasAnyAuthority('master:view','sales:view')")
-    public List<Map<String, Object>> customers() {
+    public List<CustomerView> customers() {
         return masterService.customers();
     }
 
     @PostMapping("/customers")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> createCustomer(@Valid @RequestBody ErpDtos.CustomerRequest request) {
+    public CustomerView createCustomer(@Valid @RequestBody ErpDtos.CustomerRequest request) {
         return masterService.createCustomer(request);
     }
 
     @PutMapping("/customers/{id}")
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> updateCustomer(
+    public CustomerView updateCustomer(
             @PathVariable Long id,
             @Valid @RequestBody ErpDtos.CustomerRequest request) {
         return masterService.updateCustomer(id, request);
@@ -121,20 +127,20 @@ public class MasterDataController {
 
     @GetMapping("/warehouses")
     @PreAuthorize("hasAnyAuthority('master:view','inventory:view','warehouse:view','purchase:view','production:view','sales:view')")
-    public List<Map<String, Object>> warehouses() {
+    public List<WarehouseView> warehouses() {
         return masterService.warehouses();
     }
 
     @PostMapping("/warehouses")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> createWarehouse(@Valid @RequestBody ErpDtos.WarehouseRequest request) {
+    public WarehouseView createWarehouse(@Valid @RequestBody ErpDtos.WarehouseRequest request) {
         return masterService.createWarehouse(request);
     }
 
     @PutMapping("/warehouses/{id}")
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> updateWarehouse(
+    public WarehouseView updateWarehouse(
             @PathVariable Long id,
             @Valid @RequestBody ErpDtos.WarehouseRequest request) {
         return masterService.updateWarehouse(id, request);
@@ -149,26 +155,26 @@ public class MasterDataController {
 
     @GetMapping("/boms")
     @PreAuthorize("hasAnyAuthority('master:view','production:view')")
-    public List<Map<String, Object>> boms() {
+    public List<BomView> boms() {
         return masterService.boms();
     }
 
     @GetMapping("/boms/{id}")
     @PreAuthorize("hasAnyAuthority('master:view','production:view')")
-    public Map<String, Object> bom(@PathVariable Long id) {
+    public BomDetailView bom(@PathVariable Long id) {
         return masterService.bom(id);
     }
 
     @PostMapping("/boms")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> createBom(@Valid @RequestBody ErpDtos.BomRequest request) {
+    public BomDetailView createBom(@Valid @RequestBody ErpDtos.BomRequest request) {
         return masterService.createBom(request);
     }
 
     @PutMapping("/boms/{id}")
     @PreAuthorize("hasAuthority('master:edit')")
-    public Map<String, Object> updateBom(
+    public BomDetailView updateBom(
             @PathVariable Long id,
             @Valid @RequestBody ErpDtos.BomRequest request) {
         return masterService.updateBom(id, request);

@@ -1,11 +1,11 @@
 package com.feitai.crm.controller;
 
 import java.util.List;
-import java.util.Map;
 
 import javax.validation.Valid;
 
 import com.feitai.crm.dto.ApiDtos;
+import com.feitai.crm.model.organization.OrganizationView;
 import com.feitai.crm.service.OrganizationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,20 +31,20 @@ public class OrganizationController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('organization:view')")
-    public List<Map<String, Object>> list() {
+    public List<OrganizationView> list() {
         return service.list();
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('organization:edit')")
-    public Map<String, Object> create(@Valid @RequestBody ApiDtos.OrgUnitRequest request) {
+    public OrganizationView create(@Valid @RequestBody ApiDtos.OrgUnitRequest request) {
         return service.create(request);
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('organization:edit')")
-    public Map<String, Object> update(
+    public OrganizationView update(
             @PathVariable Long id,
             @Valid @RequestBody ApiDtos.OrgUnitRequest request) {
         return service.update(id, request);

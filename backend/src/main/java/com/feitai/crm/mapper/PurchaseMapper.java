@@ -3,17 +3,50 @@ package com.feitai.crm.mapper;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.purchase.PurchaseOrderForReceipt;
+import com.feitai.crm.model.purchase.PurchaseOrderReference;
+import com.feitai.crm.model.purchase.PurchaseOrderView;
+import com.feitai.crm.model.purchase.PurchaseOutstandingItem;
+import com.feitai.crm.model.purchase.PurchaseReceiptItem;
+import com.feitai.crm.model.purchase.PurchaseReceiptLock;
+import com.feitai.crm.model.purchase.PurchaseReceiptView;
+import com.feitai.crm.model.purchase.PurchaseSummary;
+import com.feitai.crm.model.purchase.RequisitionView;
 import org.apache.ibatis.annotations.Param;
 
 public interface PurchaseMapper {
 
-    List<Map<String, Object>> requisitions();
+    List<RequisitionView> requisitions(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
 
-    List<Map<String, Object>> orders();
+    long countRequisitions(@Param("keyword") String keyword);
 
-    List<Map<String, Object>> receipts();
+    List<PurchaseOrderView> orders(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    long countOrders(@Param("keyword") String keyword);
+
+    List<PurchaseReceiptView> receipts(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    long countReceipts(@Param("keyword") String keyword);
+
+    List<PurchaseOrderReference> orderReferences(@Param("keyword") String keyword);
+
+    PurchaseSummary summary();
+
+    RequisitionView requisitionById(@Param("id") Long id);
+
+    PurchaseOrderView orderById(@Param("id") Long id);
+
+    PurchaseReceiptView receiptById(@Param("id") Long id);
 
     int insertRequisition(
             @Param("reqNo") String reqNo,
@@ -49,9 +82,9 @@ public interface PurchaseMapper {
             @Param("amount") BigDecimal amount,
             @Param("remark") String remark);
 
-    List<Map<String, Object>> orderForReceipt(@Param("orderId") Long orderId);
+    PurchaseOrderForReceipt orderForReceipt(@Param("orderId") Long orderId);
 
-    List<Map<String, Object>> outstandingOrderItems(@Param("orderId") Long orderId);
+    List<PurchaseOutstandingItem> outstandingOrderItems(@Param("orderId") Long orderId);
 
     int insertReceipt(
             @Param("receiptNo") String receiptNo,
@@ -71,9 +104,9 @@ public interface PurchaseMapper {
             @Param("quantity") BigDecimal quantity,
             @Param("unitPrice") BigDecimal unitPrice);
 
-    List<Map<String, Object>> lockedReceipt(@Param("receiptId") Long receiptId);
+    PurchaseReceiptLock lockedReceipt(@Param("receiptId") Long receiptId);
 
-    List<Map<String, Object>> receiptItems(@Param("receiptId") Long receiptId);
+    List<PurchaseReceiptItem> receiptItems(@Param("receiptId") Long receiptId);
 
     int addReceivedQuantity(
             @Param("orderItemId") Long orderItemId,

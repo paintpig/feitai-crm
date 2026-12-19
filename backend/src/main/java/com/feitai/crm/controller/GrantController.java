@@ -1,11 +1,12 @@
 package com.feitai.crm.controller;
 
 import java.util.List;
-import java.util.Map;
 
 import javax.validation.Valid;
 
 import com.feitai.crm.dto.ApiDtos;
+import com.feitai.crm.model.grant.GrantUserView;
+import com.feitai.crm.model.grant.UserRoleGrantView;
 import com.feitai.crm.security.CurrentUser;
 import com.feitai.crm.service.GrantService;
 import org.springframework.http.HttpStatus;
@@ -31,13 +32,13 @@ public class GrantController {
 
     @GetMapping("/users")
     @PreAuthorize("hasAuthority('grant:view')")
-    public List<Map<String, Object>> users() {
+    public List<GrantUserView> users() {
         return service.listUsers();
     }
 
     @GetMapping("/users/{userId}")
     @PreAuthorize("hasAuthority('grant:view')")
-    public List<Map<String, Object>> grants(@PathVariable Long userId) {
+    public List<UserRoleGrantView> grants(@PathVariable Long userId) {
         return service.listGrants(userId);
     }
 
@@ -48,7 +49,7 @@ public class GrantController {
             @PathVariable Long userId,
             @Valid @RequestBody ApiDtos.RoleGrantRequest request,
             @AuthenticationPrincipal CurrentUser currentUser) {
-        service.replace(userId, request, currentUser.userId);
+        service.replace(userId, request, currentUser);
     }
 }
 

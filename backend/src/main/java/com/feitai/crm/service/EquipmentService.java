@@ -5,11 +5,13 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.common.PageParams;
+import com.feitai.crm.common.PageResult;
 import com.feitai.crm.dto.EquipmentDtos;
 import com.feitai.crm.mapper.EquipmentMapper;
+import com.feitai.crm.model.equipment.*;
 import com.feitai.crm.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,19 +31,32 @@ public class EquipmentService {
         this.inventoryService = inventoryService;
     }
 
-    public Map<String, Object> summary() {
+    public EquipmentSummary summary() {
         return equipmentMapper.summary();
     }
 
-    public List<Map<String, Object>> devices() {
-        return equipmentMapper.devices();
+    public PageResult<EquipmentDevice> devices(
+            Integer page,
+            Integer pageSize,
+            String keyword) {
+        int currentPage = PageParams.page(page);
+        int size = PageParams.pageSize(pageSize);
+        String search = normalizeKeyword(keyword);
+        return new PageResult<>(
+                equipmentMapper.devices(
+                        search,
+                        size,
+                        PageParams.offset(currentPage, size)),
+                equipmentMapper.countDevices(search),
+                currentPage,
+                size);
     }
 
-    public Map<String, Object> references() {
+    public EquipmentReferences references() {
         return equipmentMapper.references();
     }
 
-    public List<Map<String, Object>> checkTemplates(
+    public List<CheckTemplate> checkTemplates(
             Long equipmentId,
             String equipmentType) {
         String type = equipmentType;
@@ -55,7 +70,7 @@ public class EquipmentService {
     }
 
     @Transactional
-    public Map<String, Object> createDevice(EquipmentDtos.DeviceRequest request) {
+    public EquipmentDevice createDevice(EquipmentDtos.DeviceRequest request) {
         validateDeviceReferences(request.workshopId, request.lineId);
         Long id = equipmentMapper.insertDevice(
                 request,
@@ -64,11 +79,11 @@ public class EquipmentService {
                         : date(request.purchaseDate),
                 request.maintenanceCycleDays == null ? 30 : request.maintenanceCycleDays,
                 request.status == null ? 1 : request.status);
-        return row(equipmentMapper.devices(), "id", id, "设备不存在");
+        return deviceDetail(id);
     }
 
     @Transactional
-    public Map<String, Object> updateDevice(
+    public EquipmentDevice updateDevice(
             Long id,
             EquipmentDtos.DeviceRequest request) {
         requireDevice(id);
@@ -92,19 +107,32 @@ public class EquipmentService {
                         : date(request.purchaseDate),
                 request.maintenanceCycleDays == null ? 30 : request.maintenanceCycleDays,
                 status);
-        return row(equipmentMapper.devices(), "id", id, "设备不存在");
+        return deviceDetail(id);
     }
 
-    public List<Map<String, Object>> checks() {
-        return equipmentMapper.checks();
+    public PageResult<CheckRecord> checks(
+            Integer page,
+            Integer pageSize,
+            String keyword) {
+        int currentPage = PageParams.page(page);
+        int size = PageParams.pageSize(pageSize);
+        String search = normalizeKeyword(keyword);
+        return new PageResult<>(
+                equipmentMapper.checks(
+                        search,
+                        size,
+                        PageParams.offset(currentPage, size)),
+                equipmentMapper.countChecks(search),
+                currentPage,
+                size);
     }
 
     @Transactional
-    public Map<String, Object> createCheck(
+    public CheckRecord createCheck(
             EquipmentDtos.CheckRequest request,
             CurrentUser user) {
-        Map<String, Object> device = requireDevice(request.equipmentId);
-        String equipmentType = text(device.get("equipmentType"));
+        EquipmentDevice device = requireDevice(request.equipmentId);
+        String equipmentType = device.getEquipmentType();
         if (!StringUtils.hasText(equipmentType)) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
@@ -120,7 +148,7 @@ public class EquipmentService {
 
         Date checkDate = date(request.checkDate);
         Date month = Date.valueOf(checkDate.toLocalDate().withDayOfMonth(1));
-        Map<String, Object> record =
+        CheckRecord record =
                 equipmentMapper.lockedRecord(request.equipmentId, month);
         Long recordId;
         if (record == null) {
@@ -131,8 +159,8 @@ public class EquipmentService {
                     request.remark,
                     userId(user));
         } else {
-            recordId = number(record.get("id"));
-            if ("CANCELLED".equals(record.get("status"))) {
+            recordId = record.getId();
+            if ("CANCELLED".equals(record.getStatus())) {
                 throw new ApiException(HttpStatus.CONFLICT, "该月点检记录已作废");
             }
             equipmentMapper.updateRecord(
@@ -194,18 +222,31 @@ public class EquipmentService {
                     maintenanceId,
                     checkerName(request.checker, user));
         }
-        return row(equipmentMapper.checks(), "id", recordId, "点检记录不存在");
+        return checkDetail(recordId);
     }
 
-    public List<Map<String, Object>> downtimes() {
-        return equipmentMapper.downtimes();
+    public PageResult<DowntimeRecord> downtimes(
+            Integer page,
+            Integer pageSize,
+            String keyword) {
+        int currentPage = PageParams.page(page);
+        int size = PageParams.pageSize(pageSize);
+        String search = normalizeKeyword(keyword);
+        return new PageResult<>(
+                equipmentMapper.downtimes(
+                        search,
+                        size,
+                        PageParams.offset(currentPage, size)),
+                equipmentMapper.countDowntimes(search),
+                currentPage,
+                size);
     }
 
     @Transactional
-    public Map<String, Object> createDowntime(
+    public DowntimeRecord createDowntime(
             EquipmentDtos.DowntimeRequest request,
             CurrentUser user) {
-        Map<String, Object> device = requireDevice(request.equipmentId);
+        EquipmentDevice device = requireDevice(request.equipmentId);
         validateDowntimeReferences(device, request);
         if (openDowntime(request.equipmentId) != null) {
             throw new ApiException(
@@ -220,52 +261,65 @@ public class EquipmentService {
                 request,
                 user);
         syncEquipmentStatus(request.equipmentId);
-        return row(equipmentMapper.downtimes(), "id", id, "停机记录不存在");
+        return downtimeDetail(id);
     }
 
     @Transactional
-    public Map<String, Object> closeDowntime(Long id) {
-        Map<String, Object> record = lockedDowntime(id);
-        if (!"OPEN".equals(record.get("status"))) {
+    public DowntimeRecord closeDowntime(Long id) {
+        DowntimeRecord record = lockedDowntime(id);
+        if (!"OPEN".equals(record.getStatus())) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "只有停机中的记录可以恢复");
         }
         equipmentMapper.closeDowntime(id);
-        syncEquipmentStatus(number(record.get("equipmentId")));
-        return row(equipmentMapper.downtimes(), "id", id, "停机记录不存在");
+        syncEquipmentStatus(record.getEquipmentId());
+        return downtimeDetail(id);
     }
 
     @Transactional
     public void cancelDowntime(Long id) {
-        Map<String, Object> record = lockedDowntime(id);
-        if (!"OPEN".equals(record.get("status"))) {
+        DowntimeRecord record = lockedDowntime(id);
+        if (!"OPEN".equals(record.getStatus())) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "只有停机中的记录可以作废");
         }
         equipmentMapper.cancelDowntime(id);
-        syncEquipmentStatus(number(record.get("equipmentId")));
+        syncEquipmentStatus(record.getEquipmentId());
     }
 
-    public List<Map<String, Object>> maintenances() {
-        return equipmentMapper.maintenances();
+    public PageResult<MaintenanceRecord> maintenances(
+            Integer page,
+            Integer pageSize,
+            String keyword) {
+        int currentPage = PageParams.page(page);
+        int size = PageParams.pageSize(pageSize);
+        String search = normalizeKeyword(keyword);
+        return new PageResult<>(
+                equipmentMapper.maintenances(
+                        search,
+                        size,
+                        PageParams.offset(currentPage, size)),
+                equipmentMapper.countMaintenances(search),
+                currentPage,
+                size);
     }
 
     @Transactional
-    public Map<String, Object> createMaintenance(
+    public MaintenanceRecord createMaintenance(
             EquipmentDtos.MaintenanceRequest request,
             CurrentUser user) {
         requireDevice(request.equipmentId);
         if (request.downtimeId != null) {
-            Map<String, Object> downtime = lockedDowntime(request.downtimeId);
-            if (number(downtime.get("equipmentId")).longValue()
+            DowntimeRecord downtime = lockedDowntime(request.downtimeId);
+            if (downtime.getEquipmentId().longValue()
                     != request.equipmentId.longValue()) {
                 throw new ApiException(
                         HttpStatus.BAD_REQUEST,
                         "停机记录与所选设备不一致");
             }
-            if (!"OPEN".equals(downtime.get("status"))) {
+            if (!"OPEN".equals(downtime.getStatus())) {
                 throw new ApiException(
                         HttpStatus.CONFLICT,
                         "只能为停机中的记录创建维保工单");
@@ -283,38 +337,36 @@ public class EquipmentService {
                 timestamp(request.planStartTime),
                 timestamp(request.planEndTime),
                 request.remark);
-        return row(equipmentMapper.maintenances(), "id", id, "维保工单不存在");
+        return maintenanceDetail(id);
     }
 
     @Transactional
-    public Map<String, Object> startMaintenance(Long id) {
-        Map<String, Object> record = lockedMaintenance(id);
-        if (!"PENDING".equals(record.get("status"))) {
+    public MaintenanceRecord startMaintenance(Long id) {
+        MaintenanceRecord record = lockedMaintenance(id);
+        if (!"PENDING".equals(record.getStatus())) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "只有待执行的维保工单可以开始");
         }
-        requireDevice(number(record.get("equipmentId")));
+        requireDevice(record.getEquipmentId());
         equipmentMapper.startMaintenance(id);
-        syncEquipmentStatus(number(record.get("equipmentId")));
-        return row(equipmentMapper.maintenances(), "id", id, "维保工单不存在");
+        syncEquipmentStatus(record.getEquipmentId());
+        return maintenanceDetail(id);
     }
 
     @Transactional
-    public Map<String, Object> completeMaintenance(
+    public MaintenanceRecord completeMaintenance(
             Long id,
             EquipmentDtos.MaintenanceCompleteRequest request,
             CurrentUser user) {
-        Map<String, Object> record = lockedMaintenance(id);
-        String status = text(record.get("status"));
+        MaintenanceRecord record = lockedMaintenance(id);
+        String status = record.getStatus();
         if (!"PENDING".equals(status) && !"IN_PROGRESS".equals(status)) {
             throw new ApiException(HttpStatus.CONFLICT, "当前维保工单不能验收");
         }
-        Long equipmentId = number(record.get("equipmentId"));
+        Long equipmentId = record.getEquipmentId();
         requireDevice(equipmentId);
-        Long downtimeId = record.get("downtimeId") == null
-                ? null
-                : number(record.get("downtimeId"));
+        Long downtimeId = record.getDowntimeId();
         String checker = StringUtils.hasText(request.checker)
                 ? request.checker.trim()
                 : user == null ? "系统" : user.fullName;
@@ -334,7 +386,7 @@ public class EquipmentService {
             syncEquipmentStatus(equipmentId);
         } else {
             if (downtimeId == null) {
-                Map<String, Object> device = requireDevice(equipmentId);
+                EquipmentDevice device = requireDevice(equipmentId);
                 createDowntimeRecord(
                         device,
                         "FAULT",
@@ -347,30 +399,56 @@ public class EquipmentService {
             }
             syncEquipmentStatus(equipmentId);
         }
-        return row(equipmentMapper.maintenances(), "id", id, "维保工单不存在");
+        return maintenanceDetail(id);
     }
 
     @Transactional
     public void cancelMaintenance(Long id) {
-        Map<String, Object> record = lockedMaintenance(id);
-        if (!"PENDING".equals(record.get("status"))
-                && !"IN_PROGRESS".equals(record.get("status"))) {
+        MaintenanceRecord record = lockedMaintenance(id);
+        if (!"PENDING".equals(record.getStatus())
+                && !"IN_PROGRESS".equals(record.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "当前维保工单不能作废");
         }
         equipmentMapper.cancelMaintenance(id);
-        syncEquipmentStatus(number(record.get("equipmentId")));
+        syncEquipmentStatus(record.getEquipmentId());
     }
 
-    public List<Map<String, Object>> spareParts() {
-        return equipmentMapper.spareParts();
+    public PageResult<SparePart> spareParts(
+            Integer page,
+            Integer pageSize,
+            String keyword) {
+        int currentPage = PageParams.page(page);
+        int size = PageParams.pageSize(pageSize);
+        String search = normalizeKeyword(keyword);
+        return new PageResult<>(
+                equipmentMapper.spareParts(
+                        search,
+                        size,
+                        PageParams.offset(currentPage, size)),
+                equipmentMapper.countSpareParts(search),
+                currentPage,
+                size);
     }
 
-    public List<Map<String, Object>> spareInventory() {
-        return equipmentMapper.spareInventory();
+    public PageResult<SpareInventoryLine> spareInventory(
+            Integer page,
+            Integer pageSize,
+            String keyword) {
+        int currentPage = PageParams.page(page);
+        int size = PageParams.pageSize(pageSize);
+        String search = normalizeKeyword(keyword);
+        return new PageResult<>(
+                equipmentMapper.spareInventory(
+                        search,
+                        size,
+                        PageParams.offset(currentPage, size)),
+                equipmentMapper.countSpareInventory(search),
+                currentPage,
+                size);
     }
 
     @Transactional
-    public Map<String, Object> createSparePart(EquipmentDtos.SparePartRequest request) {
+    public SparePart createSparePart(EquipmentDtos.SparePartRequest request) {
         if (equipmentMapper.sparePartCodeCount(request.partCode.trim()) > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "备件编码已存在");
         }
@@ -386,16 +464,15 @@ public class EquipmentService {
                 request,
                 materialId,
                 request.status == null ? 1 : request.status);
-        return row(equipmentMapper.spareParts(), "id", id, "备件不存在");
+        return sparePartDetail(id);
     }
 
     @Transactional
-    public Map<String, Object> updateSparePart(
+    public SparePart updateSparePart(
             Long id,
             EquipmentDtos.SparePartRequest request) {
-        Map<String, Object> existing =
-                row(equipmentMapper.spareParts(), "id", id, "备件不存在");
-        Long materialId = number(existing.get("materialId"));
+        SparePart existing = sparePartDetail(id);
+        Long materialId = existing.getMaterialId();
         validateSupplier(request.supplierId);
         equipmentMapper.updateMaterial(
                 materialId,
@@ -407,15 +484,28 @@ public class EquipmentService {
                 id,
                 request,
                 request.status == null ? 1 : request.status);
-        return row(equipmentMapper.spareParts(), "id", id, "备件不存在");
+        return sparePartDetail(id);
     }
 
-    public List<Map<String, Object>> spareInbounds() {
-        return equipmentMapper.spareInbounds();
+    public PageResult<SpareInbound> spareInbounds(
+            Integer page,
+            Integer pageSize,
+            String keyword) {
+        int currentPage = PageParams.page(page);
+        int size = PageParams.pageSize(pageSize);
+        String search = normalizeKeyword(keyword);
+        return new PageResult<>(
+                equipmentMapper.spareInbounds(
+                        search,
+                        size,
+                        PageParams.offset(currentPage, size)),
+                equipmentMapper.countSpareInbounds(search),
+                currentPage,
+                size);
     }
 
     @Transactional
-    public Map<String, Object> createSpareInbound(
+    public SpareInbound createSpareInbound(
             EquipmentDtos.SpareInboundRequest request,
             CurrentUser user) {
         validateSupplier(request.supplierId);
@@ -449,56 +539,69 @@ public class EquipmentService {
                     item.remark);
             requireMaterial(materialId);
         }
-        return row(equipmentMapper.spareInbounds(), "id", id, "备件入库单不存在");
+        return spareInboundDetail(id);
     }
 
     @Transactional
-    public Map<String, Object> postSpareInbound(Long id, CurrentUser user) {
-        Map<String, Object> document = lockedInbound(id);
-        if (!"DRAFT".equals(document.get("status"))) {
+    public SpareInbound postSpareInbound(Long id, CurrentUser user) {
+        SpareInbound document = lockedInbound(id);
+        if (!"DRAFT".equals(document.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有草稿入库单可以过账");
         }
-        List<Map<String, Object>> items = equipmentMapper.inboundItems(id);
+        List<InboundItem> items = equipmentMapper.inboundItems(id);
         if (items.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "入库明细为空");
         }
-        for (Map<String, Object> item : items) {
-            requireMaterial(number(item.get("materialId")));
+        for (InboundItem item : items) {
+            requireMaterial(item.getMaterialId());
             validateWarehouseLocation(
-                    number(item.get("warehouseId")),
-                    number(item.get("locationId")));
+                    item.getWarehouseId(),
+                    item.getLocationId());
             inventoryService.changeStockExact(
-                    number(item.get("materialId")),
-                    number(item.get("warehouseId")),
-                    number(item.get("locationId")),
+                    item.getMaterialId(),
+                    item.getWarehouseId(),
+                    item.getLocationId(),
                     "SPARE",
-                    decimal(item.get("quantity")),
-                    decimal(item.get("unitCost")),
+                    item.getQuantity(),
+                    item.getUnitCost(),
                     "SPARE_IN",
-                    text(document.get("inboundNo")),
+                    document.getInboundNo(),
                     id,
                     userId(user),
                     "设备备件入库");
         }
         equipmentMapper.markInboundPosted(id, userId(user));
-        return row(equipmentMapper.spareInbounds(), "id", id, "备件入库单不存在");
+        return spareInboundDetail(id);
     }
 
     @Transactional
     public void cancelSpareInbound(Long id) {
-        Map<String, Object> document = lockedInbound(id);
-        if (!"DRAFT".equals(document.get("status"))) {
+        SpareInbound document = lockedInbound(id);
+        if (!"DRAFT".equals(document.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有草稿入库单可以作废");
         }
         equipmentMapper.cancelInbound(id);
     }
 
-    public List<Map<String, Object>> spareIssues() {
-        return equipmentMapper.spareIssues();
+    public PageResult<SpareIssue> spareIssues(
+            Integer page,
+            Integer pageSize,
+            String keyword) {
+        int currentPage = PageParams.page(page);
+        int size = PageParams.pageSize(pageSize);
+        String search = normalizeKeyword(keyword);
+        return new PageResult<>(
+                equipmentMapper.spareIssues(
+                        search,
+                        size,
+                        PageParams.offset(currentPage, size)),
+                equipmentMapper.countSpareIssues(search),
+                currentPage,
+                size);
     }
 
     @Transactional
-    public Map<String, Object> createSpareIssue(
+    public SpareIssue createSpareIssue(
             EquipmentDtos.SpareIssueRequest request,
             CurrentUser user) {
         requireDevice(request.equipmentId);
@@ -538,91 +641,146 @@ public class EquipmentService {
                     unitCost,
                     item.remark);
         }
-        return row(equipmentMapper.spareIssues(), "id", id, "备件领用单不存在");
+        return spareIssueDetail(id);
     }
 
     @Transactional
-    public Map<String, Object> postSpareIssue(Long id, CurrentUser user) {
-        Map<String, Object> document = lockedIssue(id);
-        if (!"DRAFT".equals(document.get("status"))) {
+    public SpareIssue postSpareIssue(Long id, CurrentUser user) {
+        SpareIssue document = lockedIssue(id);
+        if (!"DRAFT".equals(document.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有草稿领用单可以过账");
         }
-        List<Map<String, Object>> items = equipmentMapper.issueItems(id);
+        List<IssueItem> items = equipmentMapper.issueItems(id);
         if (items.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "领用明细为空");
         }
-        for (Map<String, Object> item : items) {
-            requireMaterial(number(item.get("materialId")));
-            validateWarehouseLocation(number(item.get("warehouseId")), null);
+        for (IssueItem item : items) {
+            requireMaterial(item.getMaterialId());
+            validateWarehouseLocation(item.getWarehouseId(), null);
             inventoryService.decreaseStockFifo(
-                    number(item.get("materialId")),
-                    number(item.get("warehouseId")),
+                    item.getMaterialId(),
+                    item.getWarehouseId(),
                     null,
                     "",
-                    decimal(item.get("quantity")),
-                    decimal(item.get("unitCost")),
+                    item.getQuantity(),
+                    item.getUnitCost(),
                     "SPARE_OUT",
-                    text(document.get("issueNo")),
+                    document.getIssueNo(),
                     id,
                     userId(user),
                     "设备维修备件领用");
         }
         equipmentMapper.markIssuePosted(id, userId(user));
-        if (document.get("maintenanceId") != null) {
+        if (document.getMaintenanceId() != null) {
             equipmentMapper.addMaintenanceCost(
-                    number(document.get("maintenanceId")),
-                    decimal(document.get("totalAmount")));
+                    document.getMaintenanceId(),
+                    document.getTotalAmount());
         }
-        return row(equipmentMapper.spareIssues(), "id", id, "备件领用单不存在");
+        return spareIssueDetail(id);
     }
 
     @Transactional
-    public Map<String, Object> reverseSpareIssue(Long id, CurrentUser user) {
-        Map<String, Object> document = lockedIssue(id);
-        if (!"POSTED".equals(document.get("status"))) {
+    public SpareIssue reverseSpareIssue(Long id, CurrentUser user) {
+        SpareIssue document = lockedIssue(id);
+        if (!"POSTED".equals(document.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有已过账领用单可以退回");
         }
-        List<Map<String, Object>> stockRows =
+        List<IssueStockRow> stockRows =
                 equipmentMapper.issueStockRows(id);
         if (stockRows.isEmpty()) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "找不到原领用扣减记录，不能退回");
         }
-        for (Map<String, Object> item : stockRows) {
+        for (IssueStockRow item : stockRows) {
             inventoryService.changeStockExact(
-                    number(item.get("materialId")),
-                    number(item.get("warehouseId")),
-                    number(item.get("locationId")),
-                    text(item.get("batchNo")),
-                    decimal(item.get("quantity")),
-                    decimal(item.get("unitCost")),
+                    item.getMaterialId(),
+                    item.getWarehouseId(),
+                    item.getLocationId(),
+                    item.getBatchNo(),
+                    item.getQuantity(),
+                    item.getUnitCost(),
                     "SPARE_RETURN",
-                    text(document.get("issueNo")) + "-R",
+                    document.getIssueNo() + "-R",
                     id,
                     userId(user),
                     "设备备件领用退回");
         }
         equipmentMapper.markIssueReversed(id);
-        if (document.get("maintenanceId") != null) {
+        if (document.getMaintenanceId() != null) {
             equipmentMapper.subtractMaintenanceCost(
-                    number(document.get("maintenanceId")),
-                    decimal(document.get("totalAmount")));
+                    document.getMaintenanceId(),
+                    document.getTotalAmount());
         }
-        return row(equipmentMapper.spareIssues(), "id", id, "备件领用单不存在");
+        return spareIssueDetail(id);
     }
 
     @Transactional
     public void cancelSpareIssue(Long id) {
-        Map<String, Object> document = lockedIssue(id);
-        if (!"DRAFT".equals(document.get("status"))) {
+        SpareIssue document = lockedIssue(id);
+        if (!"DRAFT".equals(document.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有草稿领用单可以作废");
         }
         equipmentMapper.cancelIssue(id);
     }
 
-    private Map<String, Object> requireDevice(Long id) {
-        Map<String, Object> device = equipmentMapper.lockedDevice(id);
+    private EquipmentDevice deviceDetail(Long id) {
+        return requireDetail(
+                equipmentMapper.deviceDetail(id),
+                "设备不存在");
+    }
+
+    private CheckRecord checkDetail(Long id) {
+        return requireDetail(
+                equipmentMapper.checkDetail(id),
+                "点检记录不存在");
+    }
+
+    private DowntimeRecord downtimeDetail(Long id) {
+        return requireDetail(
+                equipmentMapper.downtimeDetail(id),
+                "停机记录不存在");
+    }
+
+    private MaintenanceRecord maintenanceDetail(Long id) {
+        return requireDetail(
+                equipmentMapper.maintenanceDetail(id),
+                "维保工单不存在");
+    }
+
+    private SparePart sparePartDetail(Long id) {
+        return requireDetail(
+                equipmentMapper.sparePartDetail(id),
+                "备件不存在");
+    }
+
+    private SpareInbound spareInboundDetail(Long id) {
+        return requireDetail(
+                equipmentMapper.spareInboundDetail(id),
+                "备件入库单不存在");
+    }
+
+    private SpareIssue spareIssueDetail(Long id) {
+        return requireDetail(
+                equipmentMapper.spareIssueDetail(id),
+                "备件领用单不存在");
+    }
+
+    private <T> T requireDetail(
+            T detail,
+            String message) {
+        if (detail == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, message);
+        }
+        return detail;
+    }
+
+    private String normalizeKeyword(String keyword) {
+        return StringUtils.hasText(keyword) ? keyword.trim() : null;
+    }
+
+    private EquipmentDevice requireDevice(Long id) {
+        EquipmentDevice device = equipmentMapper.lockedDevice(id);
         if (device == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "设备不存在或已报废");
         }
@@ -648,12 +806,10 @@ public class EquipmentService {
     }
 
     private void validateDowntimeReferences(
-            Map<String, Object> device,
+            EquipmentDevice device,
             EquipmentDtos.DowntimeRequest request) {
         if (request.lineId != null) {
-            Long workshopId = device.get("workshopId") == null
-                    ? null
-                    : number(device.get("workshopId"));
+            Long workshopId = device.getWorkshopId();
             if (workshopId == null) {
                 if (!equipmentMapper.lineExists(request.lineId)) {
                     throw new ApiException(
@@ -690,16 +846,16 @@ public class EquipmentService {
     }
 
     private Long createDowntimeRecord(
-            Map<String, Object> device,
+            EquipmentDevice device,
             String downtimeType,
             String reason,
             String handler,
             EquipmentDtos.DowntimeRequest request,
             CurrentUser user) {
-        Long equipmentId = number(device.get("id"));
+        Long equipmentId = device.getId();
         Long lineId = request != null && request.lineId != null
                 ? request.lineId
-                : device.get("lineId") == null ? null : number(device.get("lineId"));
+                : device.getLineId();
         Timestamp startedAt = request != null && StringUtils.hasText(request.startedAt)
                 ? timestamp(request.startedAt)
                 : new Timestamp(System.currentTimeMillis());
@@ -734,16 +890,16 @@ public class EquipmentService {
         equipmentMapper.syncEquipmentStatus(equipmentId);
     }
 
-    private Map<String, Object> lockedDowntime(Long id) {
-        Map<String, Object> record = equipmentMapper.lockedDowntime(id);
+    private DowntimeRecord lockedDowntime(Long id) {
+        DowntimeRecord record = equipmentMapper.lockedDowntime(id);
         if (record == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "停机记录不存在");
         }
         return record;
     }
 
-    private Map<String, Object> lockedMaintenance(Long id) {
-        Map<String, Object> record = equipmentMapper.lockedMaintenance(id);
+    private MaintenanceRecord lockedMaintenance(Long id) {
+        MaintenanceRecord record = equipmentMapper.lockedMaintenance(id);
         if (record == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "维保工单不存在");
         }
@@ -806,16 +962,16 @@ public class EquipmentService {
         }
     }
 
-    private Map<String, Object> lockedInbound(Long id) {
-        Map<String, Object> document = equipmentMapper.lockedInbound(id);
+    private SpareInbound lockedInbound(Long id) {
+        SpareInbound document = equipmentMapper.lockedInbound(id);
         if (document == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "备件入库单不存在");
         }
         return document;
     }
 
-    private Map<String, Object> lockedIssue(Long id) {
-        Map<String, Object> document = equipmentMapper.lockedIssue(id);
+    private SpareIssue lockedIssue(Long id) {
+        SpareIssue document = equipmentMapper.lockedIssue(id);
         if (document == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "备件领用单不存在");
         }
@@ -863,36 +1019,4 @@ public class EquipmentService {
         return user == null ? 0L : user.userId;
     }
 
-    private Map<String, Object> row(
-            List<Map<String, Object>> rows,
-            String key,
-            Long id,
-            String message) {
-        for (Map<String, Object> row : rows) {
-            if (number(row.get(key)).longValue() == id.longValue()) {
-                return row;
-            }
-        }
-        throw new ApiException(HttpStatus.NOT_FOUND, message);
-    }
-
-    private Long number(Object value) {
-        if (value instanceof Number) {
-            return ((Number) value).longValue();
-        }
-        return Long.parseLong(String.valueOf(value));
-    }
-
-    private BigDecimal decimal(Object value) {
-        if (value == null) {
-            return BigDecimal.ZERO;
-        }
-        return value instanceof BigDecimal
-                ? (BigDecimal) value
-                : new BigDecimal(String.valueOf(value));
-    }
-
-    private String text(Object value) {
-        return value == null ? "" : String.valueOf(value);
-    }
 }

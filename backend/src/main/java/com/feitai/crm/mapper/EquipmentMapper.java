@@ -5,13 +5,12 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import com.feitai.crm.common.ApiException;
 import com.feitai.crm.dto.EquipmentDtos;
+import com.feitai.crm.model.equipment.*;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.springframework.http.HttpStatus;
@@ -21,31 +20,22 @@ public interface EquipmentMapper {
 
     DateTimeFormatter NUMBER_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
-    default Map<String, Object> summary() {
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("totalDevices", countTotalDevices());
-        result.put("normalDevices", countNormalDevices());
-        result.put("maintenanceDevices", countMaintenanceDevices());
-        result.put("stoppedDevices", countStoppedDevices());
-        result.put("openDowntime", countOpenDowntime());
-        result.put("pendingMaintenance", countPendingMaintenance());
-        result.put("overdueMaintenance", countOverdueMaintenance());
-        result.put("lowSpareParts", countLowSpareParts());
-        result.put("downtimeMinutesMonth", countDowntimeMinutesMonth());
-        result.put("checkNgCountMonth", countCheckNgCountMonth());
-        return result;
-    }
+    EquipmentSummary summary();
 
-    default Map<String, Object> references() {
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("workshops", workshopReferences());
-        result.put("lines", lineReferences());
-        result.put("shifts", shiftReferences());
-        result.put("warehouses", warehouseReferences());
-        result.put("locations", locationReferences());
-        result.put("departments", departmentReferences());
-        result.put("suppliers", supplierReferences());
-        return result;
+    default EquipmentReferences references() {
+        return new EquipmentReferences(
+                workshopReferences(),
+                lineReferences(),
+                shiftReferences(),
+                warehouseReferences(),
+                locationReferences(),
+                departmentReferences(),
+                supplierReferences(),
+                equipmentOptions(),
+                sparePartOptions(),
+                attentionDevices(),
+                openDowntimeOptions(),
+                maintenanceOptions());
     }
 
     default Long insertDevice(
@@ -53,21 +43,22 @@ public interface EquipmentMapper {
             Date purchaseDate,
             int maintenanceCycleDays,
             int status) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("equipmentCode", request.equipmentCode.trim());
-        params.put("equipmentName", request.equipmentName.trim());
-        params.put("equipmentType", request.equipmentType);
-        params.put("specification", request.specification);
-        params.put("manufacturer", request.manufacturer);
-        params.put("purchaseDate", purchaseDate);
-        params.put("maintenanceCycleDays", maintenanceCycleDays);
-        params.put("managerName", request.managerName);
-        params.put("remark", request.remark);
-        params.put("workshopId", request.workshopId);
-        params.put("lineId", request.lineId);
-        params.put("status", status);
-        insertDeviceRow(params);
-        return generatedId(params);
+        DeviceInsert insert = DeviceInsert.builder()
+                .equipmentCode(request.equipmentCode.trim())
+                .equipmentName(request.equipmentName.trim())
+                .equipmentType(request.equipmentType)
+                .specification(request.specification)
+                .manufacturer(request.manufacturer)
+                .purchaseDate(purchaseDate)
+                .maintenanceCycleDays(maintenanceCycleDays)
+                .managerName(request.managerName)
+                .remark(request.remark)
+                .workshopId(request.workshopId)
+                .lineId(request.lineId)
+                .status(status)
+                .build();
+        insertDeviceRow(insert);
+        return generatedId(insert.getId());
     }
 
     default Long insertRecord(
@@ -76,15 +67,16 @@ public interface EquipmentMapper {
             String checker,
             String remark,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("checkNo", nextNumber("CHECK", "eq_check_record", "check_no"));
-        params.put("equipmentId", equipmentId);
-        params.put("month", month);
-        params.put("checker", checker);
-        params.put("remark", remark);
-        params.put("userId", userId);
-        insertRecordRow(params);
-        return generatedId(params);
+        CheckRecordInsert insert = CheckRecordInsert.builder()
+                .checkNo(nextNumber("CHECK", "eq_check_record", "check_no"))
+                .equipmentId(equipmentId)
+                .month(month)
+                .checker(checker)
+                .remark(remark)
+                .userId(userId)
+                .build();
+        insertRecordRow(insert);
+        return generatedId(insert.getId());
     }
 
     default Long insertDowntime(
@@ -96,18 +88,19 @@ public interface EquipmentMapper {
             String reason,
             String handler,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("downtimeNo", nextNumber("DOWN", "eq_downtime", "downtime_no"));
-        params.put("equipmentId", equipmentId);
-        params.put("lineId", lineId);
-        params.put("shiftId", shiftId);
-        params.put("downtimeType", downtimeType);
-        params.put("startedAt", startedAt);
-        params.put("reason", reason);
-        params.put("handler", handler);
-        params.put("userId", userId);
-        insertDowntimeRow(params);
-        return generatedId(params);
+        DowntimeInsert insert = DowntimeInsert.builder()
+                .downtimeNo(nextNumber("DOWN", "eq_downtime", "downtime_no"))
+                .equipmentId(equipmentId)
+                .lineId(lineId)
+                .shiftId(shiftId)
+                .downtimeType(downtimeType)
+                .startedAt(startedAt)
+                .reason(reason)
+                .handler(handler)
+                .userId(userId)
+                .build();
+        insertDowntimeRow(insert);
+        return generatedId(insert.getId());
     }
 
     default Long insertMaintenance(
@@ -117,16 +110,17 @@ public interface EquipmentMapper {
             String content,
             String maintainer,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("maintenanceNo", nextNumber("MT", "eq_maintenance", "maintenance_no"));
-        params.put("equipmentId", equipmentId);
-        params.put("downtimeId", downtimeId);
-        params.put("maintenanceType", maintenanceType);
-        params.put("content", content);
-        params.put("maintainer", maintainer);
-        params.put("userId", userId);
-        insertMaintenanceRow(params);
-        return generatedId(params);
+        MaintenanceInsert insert = MaintenanceInsert.builder()
+                .maintenanceNo(nextNumber("MT", "eq_maintenance", "maintenance_no"))
+                .equipmentId(equipmentId)
+                .downtimeId(downtimeId)
+                .maintenanceType(maintenanceType)
+                .content(content)
+                .maintainer(maintainer)
+                .userId(userId)
+                .build();
+        insertMaintenanceRow(insert);
+        return generatedId(insert.getId());
     }
 
     default Long insertMaterial(
@@ -135,36 +129,38 @@ public interface EquipmentMapper {
             BigDecimal referencePrice,
             BigDecimal safetyStock,
             int status) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("materialCode", request.partCode.trim());
-        params.put("materialName", request.partName.trim());
-        params.put("specification", request.specification);
-        params.put("categoryId", categoryId);
-        params.put("unitCode", request.unitCode);
-        params.put("referencePrice", referencePrice);
-        params.put("safetyStock", safetyStock);
-        params.put("status", status);
-        params.put("remark", request.remark);
-        insertMaterialRow(params);
-        return generatedId(params);
+        MaterialInsert insert = MaterialInsert.builder()
+                .materialCode(request.partCode.trim())
+                .materialName(request.partName.trim())
+                .specification(request.specification)
+                .categoryId(categoryId)
+                .unitCode(request.unitCode)
+                .referencePrice(referencePrice)
+                .safetyStock(safetyStock)
+                .status(status)
+                .remark(request.remark)
+                .build();
+        insertMaterialRow(insert);
+        return generatedId(insert.getId());
     }
 
     default Long insertSparePart(
             EquipmentDtos.SparePartRequest request,
             Long materialId,
             int status) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("partCode", request.partCode.trim());
-        params.put("partName", request.partName.trim());
-        params.put("materialId", materialId);
-        params.put("spareType", request.spareType);
-        params.put("equipmentType", request.equipmentType);
-        params.put("brand", request.brand);
-        params.put("supplierId", request.supplierId);
-        params.put("status", status);
-        params.put("remark", request.remark);
-        insertSparePartRow(params);
-        return generatedId(params);
+        SparePartInsert insert = SparePartInsert.builder()
+                .partCode(request.partCode.trim())
+                .partName(request.partName.trim())
+                .materialId(materialId)
+                .spareType(request.spareType)
+                .equipmentType(request.equipmentType)
+                .brand(request.brand)
+                .supplierId(request.supplierId)
+                .status(status)
+                .remark(request.remark)
+                .build();
+        insertSparePartRow(insert);
+        return generatedId(insert.getId());
     }
 
     default BigDecimal currentSpareCost(Long materialId, Long warehouseId) {
@@ -184,17 +180,18 @@ public interface EquipmentMapper {
             BigDecimal totalAmount,
             String remark,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("inboundNo", nextNumber("SPI", "eq_spare_inbound", "inbound_no"));
-        params.put("inboundDate", inboundDate);
-        params.put("sourceType", sourceType);
-        params.put("supplierId", supplierId);
-        params.put("sourceNo", sourceNo);
-        params.put("totalAmount", totalAmount);
-        params.put("remark", remark);
-        params.put("userId", userId);
-        insertInboundRow(params);
-        return generatedId(params);
+        SpareInboundInsert insert = SpareInboundInsert.builder()
+                .inboundNo(nextNumber("SPI", "eq_spare_inbound", "inbound_no"))
+                .inboundDate(inboundDate)
+                .sourceType(sourceType)
+                .supplierId(supplierId)
+                .sourceNo(sourceNo)
+                .totalAmount(totalAmount)
+                .remark(remark)
+                .userId(userId)
+                .build();
+        insertInboundRow(insert);
+        return generatedId(insert.getId());
     }
 
     default Long insertIssue(
@@ -206,18 +203,19 @@ public interface EquipmentMapper {
             BigDecimal totalAmount,
             String remark,
             Long userId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("issueNo", nextNumber("SPO", "eq_spare_issue", "issue_no"));
-        params.put("equipmentId", equipmentId);
-        params.put("maintenanceId", maintenanceId);
-        params.put("departmentId", departmentId);
-        params.put("issueDate", issueDate);
-        params.put("requester", requester);
-        params.put("totalAmount", totalAmount);
-        params.put("remark", remark);
-        params.put("userId", userId);
-        insertIssueRow(params);
-        return generatedId(params);
+        SpareIssueInsert insert = SpareIssueInsert.builder()
+                .issueNo(nextNumber("SPO", "eq_spare_issue", "issue_no"))
+                .equipmentId(equipmentId)
+                .maintenanceId(maintenanceId)
+                .departmentId(departmentId)
+                .issueDate(issueDate)
+                .requester(requester)
+                .totalAmount(totalAmount)
+                .remark(remark)
+                .userId(userId)
+                .build();
+        insertIssueRow(insert);
+        return generatedId(insert.getId());
     }
 
     default String nextNumber(String prefix, String table, String column) {
@@ -235,10 +233,9 @@ public interface EquipmentMapper {
         throw new ApiException(HttpStatus.CONFLICT, "业务编号生成冲突，请重试");
     }
 
-    static Long generatedId(Map<String, Object> params) {
-        Object value = params.get("id");
-        if (value instanceof Number) {
-            return ((Number) value).longValue();
+    static Long generatedId(Long value) {
+        if (value != null) {
+            return value;
         }
         throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "数据保存失败");
     }
@@ -248,45 +245,42 @@ public interface EquipmentMapper {
             @Param("column") String column,
             @Param("value") String value);
 
-    int countTotalDevices();
+    List<WorkshopReference> workshopReferences();
 
-    int countNormalDevices();
+    List<ProductionLineReference> lineReferences();
 
-    int countMaintenanceDevices();
+    List<ShiftReference> shiftReferences();
 
-    int countStoppedDevices();
+    List<WarehouseReference> warehouseReferences();
 
-    int countOpenDowntime();
+    List<LocationReference> locationReferences();
 
-    int countPendingMaintenance();
+    List<DepartmentReference> departmentReferences();
 
-    int countOverdueMaintenance();
+    List<SupplierReference> supplierReferences();
 
-    int countLowSpareParts();
+    List<EquipmentOption> equipmentOptions();
 
-    long countDowntimeMinutesMonth();
+    List<SparePartOption> sparePartOptions();
 
-    int countCheckNgCountMonth();
+    List<EquipmentDevice> attentionDevices();
 
-    List<Map<String, Object>> workshopReferences();
+    List<DowntimeOption> openDowntimeOptions();
 
-    List<Map<String, Object>> lineReferences();
+    List<MaintenanceOption> maintenanceOptions();
 
-    List<Map<String, Object>> shiftReferences();
+    int countDevices(@Param("keyword") String keyword);
 
-    List<Map<String, Object>> warehouseReferences();
+    List<EquipmentDevice> devices(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
 
-    List<Map<String, Object>> locationReferences();
-
-    List<Map<String, Object>> departmentReferences();
-
-    List<Map<String, Object>> supplierReferences();
-
-    List<Map<String, Object>> devices();
+    EquipmentDevice deviceDetail(@Param("id") Long id);
 
     String equipmentType(@Param("equipmentId") Long equipmentId);
 
-    int insertDeviceRow(Map<String, Object> params);
+    int insertDeviceRow(DeviceInsert params);
 
     int updateDevice(
             @Param("id") Long id,
@@ -295,7 +289,7 @@ public interface EquipmentMapper {
             @Param("maintenanceCycleDays") int maintenanceCycleDays,
             @Param("status") int status);
 
-    Map<String, Object> lockedDevice(@Param("id") Long id);
+    EquipmentDevice lockedDevice(@Param("id") Long id);
 
     boolean workshopExists(@Param("workshopId") Long workshopId);
 
@@ -313,15 +307,22 @@ public interface EquipmentMapper {
 
     int markLastMaintenanceDate(@Param("equipmentId") Long equipmentId);
 
-    List<Map<String, Object>> templatesByType(@Param("equipmentType") String equipmentType);
+    List<CheckTemplate> templatesByType(@Param("equipmentType") String equipmentType);
 
-    List<Map<String, Object>> checks();
+    int countChecks(@Param("keyword") String keyword);
 
-    Map<String, Object> lockedRecord(
+    List<CheckRecord> checks(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    CheckRecord checkDetail(@Param("id") Long id);
+
+    CheckRecord lockedRecord(
             @Param("equipmentId") Long equipmentId,
             @Param("month") Date month);
 
-    int insertRecordRow(Map<String, Object> params);
+    int insertRecordRow(CheckRecordInsert params);
 
     int updateRecord(
             @Param("recordId") Long recordId,
@@ -351,21 +352,35 @@ public interface EquipmentMapper {
             @Param("maintenanceId") Long maintenanceId,
             @Param("checker") String checker);
 
-    List<Map<String, Object>> downtimes();
+    int countDowntimes(@Param("keyword") String keyword);
 
-    List<Map<String, Object>> maintenances();
+    List<DowntimeRecord> downtimes(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    DowntimeRecord downtimeDetail(@Param("id") Long id);
+
+    int countMaintenances(@Param("keyword") String keyword);
+
+    List<MaintenanceRecord> maintenances(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    MaintenanceRecord maintenanceDetail(@Param("id") Long id);
 
     Long openDowntime(@Param("equipmentId") Long equipmentId);
 
     Long activeMaintenance(@Param("downtimeId") Long downtimeId);
 
-    int insertDowntimeRow(Map<String, Object> params);
+    int insertDowntimeRow(DowntimeInsert params);
 
-    int insertMaintenanceRow(Map<String, Object> params);
+    int insertMaintenanceRow(MaintenanceInsert params);
 
-    Map<String, Object> lockedDowntime(@Param("id") Long id);
+    DowntimeRecord lockedDowntime(@Param("id") Long id);
 
-    Map<String, Object> lockedMaintenance(@Param("id") Long id);
+    MaintenanceRecord lockedMaintenance(@Param("id") Long id);
 
     int setMaintenancePlan(
             @Param("id") Long id,
@@ -411,21 +426,47 @@ public interface EquipmentMapper {
             @Param("maintenanceId") Long maintenanceId,
             @Param("amount") BigDecimal amount);
 
-    List<Map<String, Object>> spareParts();
+    int countSpareParts(@Param("keyword") String keyword);
 
-    List<Map<String, Object>> spareInventory();
+    List<SparePart> spareParts(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
 
-    List<Map<String, Object>> spareInbounds();
+    SparePart sparePartDetail(@Param("id") Long id);
 
-    List<Map<String, Object>> spareIssues();
+    int countSpareInventory(@Param("keyword") String keyword);
+
+    List<SpareInventoryLine> spareInventory(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    int countSpareInbounds(@Param("keyword") String keyword);
+
+    List<SpareInbound> spareInbounds(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    SpareInbound spareInboundDetail(@Param("id") Long id);
+
+    int countSpareIssues(@Param("keyword") String keyword);
+
+    List<SpareIssue> spareIssues(
+            @Param("keyword") String keyword,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    SpareIssue spareIssueDetail(@Param("id") Long id);
 
     int sparePartCodeCount(@Param("partCode") String partCode);
 
     Long sparePartCategoryId();
 
-    int insertMaterialRow(Map<String, Object> params);
+    int insertMaterialRow(MaterialInsert params);
 
-    int insertSparePartRow(Map<String, Object> params);
+    int insertSparePartRow(SparePartInsert params);
 
     int updateMaterial(
             @Param("materialId") Long materialId,
@@ -455,7 +496,7 @@ public interface EquipmentMapper {
 
     BigDecimal materialStandardCost(@Param("materialId") Long materialId);
 
-    int insertInboundRow(Map<String, Object> params);
+    int insertInboundRow(SpareInboundInsert params);
 
     int insertInboundItem(
             @Param("inboundId") Long inboundId,
@@ -466,9 +507,9 @@ public interface EquipmentMapper {
             @Param("unitCost") BigDecimal unitCost,
             @Param("remark") String remark);
 
-    List<Map<String, Object>> inboundItems(@Param("inboundId") Long inboundId);
+    List<InboundItem> inboundItems(@Param("inboundId") Long inboundId);
 
-    Map<String, Object> lockedInbound(@Param("id") Long id);
+    SpareInbound lockedInbound(@Param("id") Long id);
 
     int markInboundPosted(
             @Param("id") Long id,
@@ -476,7 +517,7 @@ public interface EquipmentMapper {
 
     int cancelInbound(@Param("id") Long id);
 
-    int insertIssueRow(Map<String, Object> params);
+    int insertIssueRow(SpareIssueInsert params);
 
     int insertIssueItem(
             @Param("issueId") Long issueId,
@@ -486,9 +527,9 @@ public interface EquipmentMapper {
             @Param("unitCost") BigDecimal unitCost,
             @Param("remark") String remark);
 
-    List<Map<String, Object>> issueItems(@Param("issueId") Long issueId);
+    List<IssueItem> issueItems(@Param("issueId") Long issueId);
 
-    Map<String, Object> lockedIssue(@Param("id") Long id);
+    SpareIssue lockedIssue(@Param("id") Long id);
 
     int markIssuePosted(
             @Param("id") Long id,
@@ -498,5 +539,5 @@ public interface EquipmentMapper {
 
     int cancelIssue(@Param("id") Long id);
 
-    List<Map<String, Object>> issueStockRows(@Param("issueId") Long issueId);
+    List<IssueStockRow> issueStockRows(@Param("issueId") Long issueId);
 }

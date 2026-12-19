@@ -1,13 +1,22 @@
 package com.feitai.crm.service;
 
 import java.sql.Date;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.function.Function;
 
 import com.feitai.crm.common.ApiException;
 import com.feitai.crm.dto.ErpDtos;
 import com.feitai.crm.mapper.ErpMasterMapper;
+import com.feitai.crm.model.master.BomDetailView;
+import com.feitai.crm.model.master.BomItemView;
+import com.feitai.crm.model.master.BomView;
+import com.feitai.crm.model.master.CustomerView;
+import com.feitai.crm.model.master.MasterDataOverview;
+import com.feitai.crm.model.master.MaterialCategory;
+import com.feitai.crm.model.master.MaterialView;
+import com.feitai.crm.model.master.SupplierView;
+import com.feitai.crm.model.master.UnitView;
+import com.feitai.crm.model.master.WarehouseView;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,24 +31,23 @@ public class ErpMasterService {
         this.mapper = mapper;
     }
 
-    public Map<String, Object> overview() {
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("materials", materials());
-        result.put("suppliers", suppliers());
-        result.put("customers", customers());
-        result.put("warehouses", warehouses());
-        result.put("boms", boms());
-        result.put("units", mapper.units());
-        result.put("categories", mapper.categories());
-        return result;
+    public MasterDataOverview overview() {
+        return new MasterDataOverview(
+                materials(),
+                suppliers(),
+                customers(),
+                warehouses(),
+                boms(),
+                mapper.units(),
+                mapper.categories());
     }
 
-    public List<Map<String, Object>> materials() {
+    public List<MaterialView> materials() {
         return mapper.materials();
     }
 
     @Transactional
-    public Map<String, Object> createMaterial(ErpDtos.MaterialRequest request) {
+    public MaterialView createMaterial(ErpDtos.MaterialRequest request) {
         validateMaterialReferences(request.categoryId, request.unitCode);
         mapper.insertMaterial(
                 request.materialCode.trim(),
@@ -57,7 +65,7 @@ public class ErpMasterService {
     }
 
     @Transactional
-    public Map<String, Object> updateMaterial(Long id, ErpDtos.MaterialRequest request) {
+    public MaterialView updateMaterial(Long id, ErpDtos.MaterialRequest request) {
         require(mapper.findMaterialId(id), "物料不存在");
         validateMaterialReferences(request.categoryId, request.unitCode);
         mapper.updateMaterial(
@@ -85,11 +93,11 @@ public class ErpMasterService {
         mapper.deleteMaterial(id);
     }
 
-    public List<Map<String, Object>> suppliers() {
+    public List<SupplierView> suppliers() {
         return mapper.suppliers();
     }
 
-    public Map<String, Object> createSupplier(ErpDtos.SupplierRequest request) {
+    public SupplierView createSupplier(ErpDtos.SupplierRequest request) {
         mapper.insertSupplier(
                 request.supplierCode.trim(),
                 request.supplierName.trim(),
@@ -102,7 +110,7 @@ public class ErpMasterService {
         return supplier(idOf(mapper.findSupplierIdByCode(request.supplierCode.trim())));
     }
 
-    public Map<String, Object> updateSupplier(Long id, ErpDtos.SupplierRequest request) {
+    public SupplierView updateSupplier(Long id, ErpDtos.SupplierRequest request) {
         require(mapper.findSupplierId(id), "供应商不存在");
         mapper.updateSupplier(
                 id,
@@ -122,11 +130,11 @@ public class ErpMasterService {
         mapper.deleteSupplier(id);
     }
 
-    public List<Map<String, Object>> customers() {
+    public List<CustomerView> customers() {
         return mapper.customers();
     }
 
-    public Map<String, Object> createCustomer(ErpDtos.CustomerRequest request) {
+    public CustomerView createCustomer(ErpDtos.CustomerRequest request) {
         mapper.insertCustomer(
                 request.customerCode.trim(),
                 request.customerName.trim(),
@@ -140,7 +148,7 @@ public class ErpMasterService {
         return customer(idOf(mapper.findCustomerIdByCode(request.customerCode.trim())));
     }
 
-    public Map<String, Object> updateCustomer(Long id, ErpDtos.CustomerRequest request) {
+    public CustomerView updateCustomer(Long id, ErpDtos.CustomerRequest request) {
         require(mapper.findCustomerId(id), "客户不存在");
         mapper.updateCustomer(
                 id,
@@ -161,11 +169,11 @@ public class ErpMasterService {
         mapper.deleteCustomer(id);
     }
 
-    public List<Map<String, Object>> warehouses() {
+    public List<WarehouseView> warehouses() {
         return mapper.warehouses();
     }
 
-    public Map<String, Object> createWarehouse(ErpDtos.WarehouseRequest request) {
+    public WarehouseView createWarehouse(ErpDtos.WarehouseRequest request) {
         mapper.insertWarehouse(
                 request.warehouseCode.trim(),
                 request.warehouseName.trim(),
@@ -175,7 +183,7 @@ public class ErpMasterService {
         return warehouse(idOf(mapper.findWarehouseIdByCode(request.warehouseCode.trim())));
     }
 
-    public Map<String, Object> updateWarehouse(Long id, ErpDtos.WarehouseRequest request) {
+    public WarehouseView updateWarehouse(Long id, ErpDtos.WarehouseRequest request) {
         require(mapper.findWarehouseId(id), "仓库不存在");
         mapper.updateWarehouse(
                 id,
@@ -196,22 +204,32 @@ public class ErpMasterService {
         mapper.deleteWarehouse(id);
     }
 
-    public List<Map<String, Object>> boms() {
+    public List<BomView> boms() {
         return mapper.boms();
     }
 
-    public Map<String, Object> bom(Long id) {
-        List<Map<String, Object>> rows = mapper.bomHeader(id);
+    public BomDetailView bom(Long id) {
+        List<BomView> rows = mapper.bomHeader(id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "BOM不存在");
         }
-        Map<String, Object> result = new LinkedHashMap<>(rows.get(0));
-        result.put("items", mapper.bomItems(id));
-        return result;
+        BomView header = rows.get(0);
+        List<BomItemView> items = mapper.bomItems(id);
+        return new BomDetailView(
+                header.getId(),
+                header.getBomCode(),
+                header.getProductId(),
+                header.getProductCode(),
+                header.getProductName(),
+                header.getVersionNo(),
+                header.getStatus(),
+                header.getEffectiveDate(),
+                header.getRemark(),
+                items);
     }
 
     @Transactional
-    public Map<String, Object> createBom(ErpDtos.BomRequest request) {
+    public BomDetailView createBom(ErpDtos.BomRequest request) {
         validateBom(request);
         mapper.insertBom(
                 request.bomCode.trim(),
@@ -228,7 +246,7 @@ public class ErpMasterService {
     }
 
     @Transactional
-    public Map<String, Object> updateBom(Long id, ErpDtos.BomRequest request) {
+    public BomDetailView updateBom(Long id, ErpDtos.BomRequest request) {
         require(mapper.findBomId(id), "BOM不存在");
         validateBom(request);
         mapper.updateBom(
@@ -305,25 +323,29 @@ public class ErpMasterService {
         }
     }
 
-    private Map<String, Object> material(Long id) {
-        return unique(materials(), "id", id, "物料不存在");
+    private MaterialView material(Long id) {
+        return unique(materials(), MaterialView::getId, id, "物料不存在");
     }
 
-    private Map<String, Object> supplier(Long id) {
-        return unique(suppliers(), "id", id, "供应商不存在");
+    private SupplierView supplier(Long id) {
+        return unique(suppliers(), SupplierView::getId, id, "供应商不存在");
     }
 
-    private Map<String, Object> customer(Long id) {
-        return unique(customers(), "id", id, "客户不存在");
+    private CustomerView customer(Long id) {
+        return unique(customers(), CustomerView::getId, id, "客户不存在");
     }
 
-    private Map<String, Object> warehouse(Long id) {
-        return unique(warehouses(), "id", id, "仓库不存在");
+    private WarehouseView warehouse(Long id) {
+        return unique(warehouses(), WarehouseView::getId, id, "仓库不存在");
     }
 
-    private Map<String, Object> unique(List<Map<String, Object>> rows, String key, Long id, String message) {
-        for (Map<String, Object> row : rows) {
-            if (((Number) row.get(key)).longValue() == id) {
+    private <T> T unique(
+            List<T> rows,
+            Function<T, Long> idGetter,
+            Long id,
+            String message) {
+        for (T row : rows) {
+            if (id.equals(idGetter.apply(row))) {
                 return row;
             }
         }

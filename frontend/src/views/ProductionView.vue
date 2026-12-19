@@ -3,7 +3,15 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 import { can } from '../auth'
-import { displayStatus, listFrom, materialName, quantity, rowNumber } from '../utils/erp'
+import TablePagination from '../components/TablePagination.vue'
+import {
+  displayStatus,
+  listFrom,
+  materialName,
+  pageFrom,
+  quantity,
+  rowNumber,
+} from '../utils/erp'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -14,6 +22,10 @@ const actionType = ref('issue')
 const actionOrder = ref(null)
 const formRef = ref()
 const workOrders = ref([])
+const keyword = ref('')
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
 const materials = ref([])
 const warehouses = ref([])
 const boms = ref([])
@@ -100,21 +112,39 @@ function dateAfter(days) {
 async function load() {
   loading.value = true
   try {
+    const params = new URLSearchParams({
+      page: String(page.value),
+      pageSize: String(pageSize.value),
+    })
+    if (keyword.value.trim()) params.set('keyword', keyword.value.trim())
     const [master, orderList, summaryResult] = await Promise.all([
       api.get('/erp/master'),
-      api.get('/erp/production/work-orders'),
+      api.get(`/erp/production/work-orders?${params}`),
       api.get('/erp/production/summary'),
     ])
     materials.value = listFrom(master, 'materials')
     warehouses.value = listFrom(master, 'warehouses')
     boms.value = listFrom(master, 'boms')
-    workOrders.value = listFrom(orderList, 'workOrders')
+    const orderResult = pageFrom(orderList, 'workOrders')
+    workOrders.value = orderResult.items
+    total.value = orderResult.total
     summary.value = summaryResult || {}
   } catch (error) {
     ElMessage.error(error.message)
   } finally {
     loading.value = false
   }
+}
+
+function search() {
+  page.value = 1
+  load()
+}
+
+function changePage(next) {
+  page.value = next.page
+  pageSize.value = next.pageSize
+  load()
 }
 
 function onProductChanged(productId) {
@@ -148,6 +178,7 @@ async function submitCreate() {
     })
     ElMessage.success('生产工单已创建')
     createVisible.value = false
+    page.value = 1
     await load()
   } catch (error) {
     ElMessage.error(error.message)
@@ -278,11 +309,22 @@ onMounted(load)
           <div class="erp-filter-bar">
             <div>
               <h3 style="margin: 0">生产工单</h3>
-              <span class="muted" style="font-size: 12px">共 {{ workOrders.length }} 张工单</span>
+              <span class="muted" style="font-size: 12px">共 {{ total }} 张工单</span>
             </div>
-            <el-button v-if="can('production:edit')" type="primary" @click="openCreate">
-              新建生产工单
-            </el-button>
+            <div class="toolbar">
+              <el-input
+                v-model="keyword"
+                clearable
+                placeholder="搜索工单号或产品"
+                style="width: 240px"
+                @keyup.enter="search"
+                @clear="search"
+              />
+              <el-button @click="search">查询</el-button>
+              <el-button v-if="can('production:edit')" type="primary" @click="openCreate">
+                新建生产工单
+              </el-button>
+            </div>
           </div>
 
           <el-table :data="workOrders">
@@ -361,6 +403,12 @@ onMounted(load)
               </template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="page"
+            :page-size="pageSize"
+            :total="total"
+            @change="changePage"
+          />
         </template>
 
         <template v-else>

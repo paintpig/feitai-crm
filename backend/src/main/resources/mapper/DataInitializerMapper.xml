@@ -171,8 +171,11 @@
             (#{employeeId}, #{orgId}, #{positionId}, 1, CURRENT_DATE, 1)
     </insert>
 
-    <select id="findAdminUsers" resultType="java.lang.Long">
-        SELECT id FROM sys_user WHERE username = 'admin' AND deleted = 0
+    <select id="findAdminUser" resultType="com.feitai.crm.model.access.LoginUser">
+        SELECT id, password_hash AS passwordHash
+        FROM sys_user
+        WHERE username = 'admin' AND deleted = 0
+        LIMIT 1
     </select>
 
     <insert id="insertAdminUser">
@@ -185,6 +188,16 @@
     <select id="findAdminUserId" resultType="java.lang.Long">
         SELECT id FROM sys_user WHERE username = 'admin' AND deleted = 0
     </select>
+
+    <update id="updateAdminPassword">
+        UPDATE sys_user
+        SET password_hash = #{passwordHash},
+            must_change_password = 1,
+            failed_login_count = 0,
+            locked_until = NULL,
+            token_version = token_version + 1
+        WHERE id = #{userId} AND deleted = 0
+    </update>
 
     <select id="findCategoryId" resultType="java.lang.Long">
         SELECT id FROM erp_material_category WHERE category_code = #{categoryCode}

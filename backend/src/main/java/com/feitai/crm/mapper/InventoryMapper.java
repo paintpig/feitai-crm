@@ -2,17 +2,33 @@ package com.feitai.crm.mapper;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.inventory.InventoryLogView;
+import com.feitai.crm.model.inventory.InventoryStockRow;
+import com.feitai.crm.model.inventory.InventoryStockView;
+import com.feitai.crm.model.inventory.InventorySummary;
+import com.feitai.crm.model.inventory.MaterialStockView;
 import org.apache.ibatis.annotations.Param;
 
 public interface InventoryMapper {
 
-    List<Map<String, Object>> stocks();
+    List<InventoryStockView> stocks(
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
 
-    List<Map<String, Object>> logs();
+    long countStocks(@Param("keyword") String keyword);
 
-    List<Map<String, Object>> exactStockForUpdate(
+    List<InventoryLogView> logs(
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize);
+
+    long countLogs(@Param("keyword") String keyword);
+
+    InventorySummary summary();
+
+    List<InventoryStockRow> exactStockForUpdate(
             @Param("materialId") Long materialId,
             @Param("warehouseId") Long warehouseId,
             @Param("locationId") Long locationId,
@@ -46,9 +62,9 @@ public interface InventoryMapper {
             @Param("remark") String remark,
             @Param("userId") Long userId);
 
-    List<Map<String, Object>> fifoStockForUpdate(
+    List<InventoryStockRow> fifoStockForUpdate(
             @Param("materialId") Long materialId,
             @Param("warehouseId") Long warehouseId);
 
-    List<Map<String, Object>> materialStock(@Param("materialId") Long materialId);
+    List<MaterialStockView> materialStock(@Param("materialId") Long materialId);
 }

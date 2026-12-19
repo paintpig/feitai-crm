@@ -1,11 +1,12 @@
 package com.feitai.crm.controller;
 
 import java.util.List;
-import java.util.Map;
 
 import javax.validation.Valid;
 
+import com.feitai.crm.common.PageResult;
 import com.feitai.crm.dto.ApiDtos;
+import com.feitai.crm.model.employee.EmployeeView;
 import com.feitai.crm.security.CurrentUser;
 import com.feitai.crm.service.EmployeeService;
 import org.springframework.http.HttpStatus;
@@ -34,31 +35,38 @@ public class EmployeeController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('employee:view')")
-    public List<Map<String, Object>> list(
+    public PageResult<EmployeeView> list(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer pageSize,
             @AuthenticationPrincipal CurrentUser user) {
-        return service.list(keyword, user);
+        return service.list(keyword, page, pageSize, user);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('employee:edit')")
-    public Map<String, Object> create(@Valid @RequestBody ApiDtos.EmployeeRequest request) {
-        return service.create(request);
+    public EmployeeView create(
+            @Valid @RequestBody ApiDtos.EmployeeRequest request,
+            @AuthenticationPrincipal CurrentUser user) {
+        return service.create(request, user);
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('employee:edit')")
-    public Map<String, Object> update(
+    public EmployeeView update(
             @PathVariable Long id,
-            @Valid @RequestBody ApiDtos.EmployeeRequest request) {
-        return service.update(id, request);
+            @Valid @RequestBody ApiDtos.EmployeeRequest request,
+            @AuthenticationPrincipal CurrentUser user) {
+        return service.update(id, request, user);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAuthority('employee:edit')")
-    public void delete(@PathVariable Long id) {
-        service.delete(id);
+    public void delete(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CurrentUser user) {
+        service.delete(id, user);
     }
 }

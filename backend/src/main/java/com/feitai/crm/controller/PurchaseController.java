@@ -1,11 +1,16 @@
 package com.feitai.crm.controller;
 
 import java.util.List;
-import java.util.Map;
 
 import javax.validation.Valid;
 
+import com.feitai.crm.common.PageResult;
 import com.feitai.crm.dto.ErpDtos;
+import com.feitai.crm.model.purchase.PurchaseOrderReference;
+import com.feitai.crm.model.purchase.PurchaseOrderView;
+import com.feitai.crm.model.purchase.PurchaseReceiptView;
+import com.feitai.crm.model.purchase.PurchaseSummary;
+import com.feitai.crm.model.purchase.RequisitionView;
 import com.feitai.crm.security.CurrentUser;
 import com.feitai.crm.service.PurchaseService;
 import org.springframework.http.HttpStatus;
@@ -16,6 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,14 +37,17 @@ public class PurchaseController {
 
     @GetMapping("/requisitions")
     @PreAuthorize("hasAuthority('purchase:view')")
-    public List<Map<String, Object>> requisitions() {
-        return purchaseService.requisitions();
+    public PageResult<RequisitionView> requisitions(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer pageSize) {
+        return purchaseService.requisitions(keyword, page, pageSize);
     }
 
     @PostMapping("/requisitions")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('purchase:edit')")
-    public Map<String, Object> createRequisition(
+    public RequisitionView createRequisition(
             @Valid @RequestBody ErpDtos.RequisitionRequest request,
             @AuthenticationPrincipal CurrentUser user) {
         return purchaseService.createRequisition(request, user);
@@ -46,14 +55,24 @@ public class PurchaseController {
 
     @GetMapping("/orders")
     @PreAuthorize("hasAuthority('purchase:view')")
-    public List<Map<String, Object>> purchaseOrders() {
-        return purchaseService.orders();
+    public PageResult<PurchaseOrderView> purchaseOrders(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer pageSize) {
+        return purchaseService.orders(keyword, page, pageSize);
+    }
+
+    @GetMapping("/orders/references")
+    @PreAuthorize("hasAuthority('purchase:view')")
+    public List<PurchaseOrderReference> purchaseOrderReferences(
+            @RequestParam(required = false) String keyword) {
+        return purchaseService.orderReferences(keyword);
     }
 
     @PostMapping("/orders")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('purchase:edit')")
-    public Map<String, Object> createPurchaseOrder(
+    public PurchaseOrderView createPurchaseOrder(
             @Valid @RequestBody ErpDtos.PurchaseOrderRequest request,
             @AuthenticationPrincipal CurrentUser user) {
         return purchaseService.createOrder(request, user);
@@ -61,14 +80,17 @@ public class PurchaseController {
 
     @GetMapping("/receipts")
     @PreAuthorize("hasAuthority('purchase:view')")
-    public List<Map<String, Object>> receipts() {
-        return purchaseService.receipts();
+    public PageResult<PurchaseReceiptView> receipts(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer pageSize) {
+        return purchaseService.receipts(keyword, page, pageSize);
     }
 
     @PostMapping("/receipts")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('purchase:edit')")
-    public Map<String, Object> createReceipt(
+    public PurchaseReceiptView createReceipt(
             @Valid @RequestBody ErpDtos.ReceiptRequest request,
             @AuthenticationPrincipal CurrentUser user) {
         return purchaseService.createReceipt(request, user);
@@ -76,9 +98,15 @@ public class PurchaseController {
 
     @PostMapping("/receipts/{id}/post")
     @PreAuthorize("hasAuthority('purchase:edit')")
-    public Map<String, Object> postReceipt(
+    public PurchaseReceiptView postReceipt(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
         return purchaseService.postReceipt(id, user);
+    }
+
+    @GetMapping("/summary")
+    @PreAuthorize("hasAuthority('purchase:view')")
+    public PurchaseSummary summary() {
+        return purchaseService.summary();
     }
 }

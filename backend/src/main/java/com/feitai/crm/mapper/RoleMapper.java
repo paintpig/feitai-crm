@@ -1,13 +1,14 @@
 package com.feitai.crm.mapper;
 
 import java.util.List;
-import java.util.Map;
+import java.util.Collection;
 
+import com.feitai.crm.model.role.RoleView;
 import org.apache.ibatis.annotations.Param;
 
 public interface RoleMapper {
 
-    List<Map<String, Object>> list();
+    List<RoleView> list();
 
     int insert(
             @Param("roleCode") String roleCode,
@@ -37,7 +38,11 @@ public interface RoleMapper {
             @Param("roleId") Long roleId,
             @Param("permissionId") Long permissionId);
 
-    Map<String, Object> findByCode(@Param("roleCode") String roleCode);
+    RoleView findByCode(@Param("roleCode") String roleCode);
 
-    Map<String, Object> find(@Param("id") Long id);
+    RoleView find(@Param("id") Long id);
+
+    List<String> findRolePermissionCodes(@Param("roleId") Long roleId);
+
+    List<String> findPermissionCodes(@Param("permissionIds") Collection<Long> permissionIds);
 }

@@ -2,9 +2,14 @@ package com.feitai.crm.mapper;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
+
+import com.feitai.crm.model.dashboard.DashboardSummary;
+import com.feitai.crm.model.dashboard.OrganizationStat;
+import com.feitai.crm.model.dashboard.RecentEmployee;
 
 public interface DashboardMapper {
+
+    DashboardSummary summary();
 
     Long countEmployees();
 
@@ -26,7 +31,7 @@ public interface DashboardMapper {
 
     Long countPendingSalesOrders();
 
-    List<Map<String, Object>> recentEmployees();
+    List<RecentEmployee> recentEmployees();
 
-    List<Map<String, Object>> organizationStats();
+    List<OrganizationStat> organizationStats();
 }

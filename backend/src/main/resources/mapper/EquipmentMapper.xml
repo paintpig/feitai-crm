@@ -8,74 +8,80 @@
         SELECT COUNT(*) FROM ${table} WHERE ${column} = #{value}
     </select>
 
-    <select id="countTotalDevices" resultType="int">
-        SELECT COUNT(*) FROM erp_equipment WHERE status != 4
+    <select id="summary" resultType="com.feitai.crm.model.equipment.EquipmentSummary">
+        SELECT
+            (SELECT COUNT(*) FROM erp_equipment WHERE status != 4)
+                AS totalDevices,
+            (SELECT COUNT(*) FROM erp_equipment WHERE status = 1)
+                AS normalDevices,
+            (SELECT COUNT(*) FROM erp_equipment WHERE status = 2)
+                AS maintenanceDevices,
+            (SELECT COUNT(*) FROM erp_equipment WHERE status = 3)
+                AS stoppedDevices,
+            (SELECT COUNT(*) FROM eq_downtime WHERE status = 'OPEN')
+                AS openDowntime,
+            (SELECT COUNT(*) FROM eq_maintenance
+             WHERE status IN ('PENDING', 'IN_PROGRESS'))
+                AS pendingMaintenance,
+            (SELECT COUNT(*) FROM erp_equipment e
+             WHERE e.status != 4
+               AND DATE_ADD(
+                   COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
+                   INTERVAL e.maintenance_cycle_days DAY
+               ) &lt; CURRENT_DATE)
+                AS overdueMaintenance,
+            (SELECT COUNT(*)
+             FROM (
+                 SELECT p.id, p.material_id,
+                        COALESCE(SUM(s.quantity), 0) AS total_stock
+                 FROM eq_spare_part p
+                 LEFT JOIN inv_stock s ON s.material_id = p.material_id
+                 WHERE p.deleted = 0 AND p.status = 1
+                 GROUP BY p.id, p.material_id
+             ) ps
+             JOIN erp_material m
+               ON m.id = ps.material_id AND m.deleted = 0
+             WHERE ps.total_stock &lt;= COALESCE(m.safety_stock, 0))
+                AS lowSpareParts,
+            COALESCE((
+                SELECT SUM(TIMESTAMPDIFF(
+                    MINUTE,
+                    GREATEST(d.started_at,
+                        DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')),
+                    LEAST(
+                        COALESCE(d.ended_at, CURRENT_TIMESTAMP),
+                        DATE_ADD(
+                            DATE_FORMAT(CURRENT_DATE, '%Y-%m-01'),
+                            INTERVAL 1 MONTH
+                        )
+                    )
+                ))
+                FROM eq_downtime d
+                WHERE d.status IN ('OPEN', 'CLOSED')
+                  AND d.started_at &lt;
+                      DATE_ADD(
+                          DATE_FORMAT(CURRENT_DATE, '%Y-%m-01'),
+                          INTERVAL 1 MONTH
+                      )
+                  AND COALESCE(d.ended_at, CURRENT_TIMESTAMP) &gt;
+                      DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')
+            ), 0) AS downtimeMinutesMonth,
+            (SELECT COUNT(*)
+             FROM eq_check_item
+             WHERE check_result = 'NG'
+               AND check_date &gt;= DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')
+               AND check_date &lt;= CURRENT_DATE)
+                AS checkNgCountMonth
     </select>
 
-    <select id="countNormalDevices" resultType="int">
-        SELECT COUNT(*) FROM erp_equipment WHERE status = 1
-    </select>
-
-    <select id="countMaintenanceDevices" resultType="int">
-        SELECT COUNT(*) FROM erp_equipment WHERE status = 2
-    </select>
-
-    <select id="countStoppedDevices" resultType="int">
-        SELECT COUNT(*) FROM erp_equipment WHERE status = 3
-    </select>
-
-    <select id="countOpenDowntime" resultType="int">
-        SELECT COUNT(*) FROM eq_downtime WHERE status = 'OPEN'
-    </select>
-
-    <select id="countPendingMaintenance" resultType="int">
-        SELECT COUNT(*) FROM eq_maintenance
-        WHERE status IN ('PENDING', 'IN_PROGRESS')
-    </select>
-
-    <select id="countOverdueMaintenance" resultType="int">
-        SELECT COUNT(*) FROM erp_equipment e
-        WHERE e.status != 4
-          AND DATE_ADD(
-              COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
-              INTERVAL e.maintenance_cycle_days DAY
-          ) &lt; CURRENT_DATE
-    </select>
-
-    <select id="countLowSpareParts" resultType="int">
-        SELECT COUNT(*) FROM eq_spare_part p
-        JOIN erp_material m ON m.id = p.material_id AND m.deleted = 0
-        WHERE p.deleted = 0
-          AND p.status = 1
-          AND COALESCE((
-              SELECT SUM(s.quantity) FROM inv_stock s
-              WHERE s.material_id = p.material_id
-          ), 0) &lt;= m.safety_stock
-    </select>
-
-    <select id="countDowntimeMinutesMonth" resultType="long">
-        SELECT COALESCE(SUM(duration_minutes), 0)
-        FROM eq_downtime
-        WHERE status = 'CLOSED'
-          AND started_at &gt;= DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')
-          AND started_at &lt; DATE_ADD(CURRENT_DATE, INTERVAL 1 DAY)
-    </select>
-
-    <select id="countCheckNgCountMonth" resultType="int">
-        SELECT COUNT(*) FROM eq_check_item
-        WHERE check_result = 'NG'
-          AND check_date &gt;= DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')
-          AND check_date &lt;= CURRENT_DATE
-    </select>
-
-    <select id="workshopReferences" resultType="java.util.LinkedHashMap">
+    <select id="workshopReferences" resultType="com.feitai.crm.model.equipment.WorkshopReference">
         SELECT id, workshop_code AS workshopCode, workshop_name AS workshopName
         FROM erp_workshop
         WHERE status = 1
         ORDER BY workshop_code
     </select>
 
-    <select id="lineReferences" resultType="java.util.LinkedHashMap">
+    <select id="lineReferences" resultType="com.feitai.crm.model.equipment.ProductionLineReference">
         SELECT id, line_code AS lineCode, line_name AS lineName,
                workshop_id AS workshopId
         FROM erp_production_line
@@ -83,7 +89,7 @@
         ORDER BY line_code
     </select>
 
-    <select id="shiftReferences" resultType="java.util.LinkedHashMap">
+    <select id="shiftReferences" resultType="com.feitai.crm.model.equipment.ShiftReference">
         SELECT id, shift_code AS shiftCode, shift_name AS shiftName,
                start_time AS startTime, end_time AS endTime
         FROM erp_shift
@@ -91,14 +97,14 @@
         ORDER BY shift_code
     </select>
 
-    <select id="warehouseReferences" resultType="java.util.LinkedHashMap">
+    <select id="warehouseReferences" resultType="com.feitai.crm.model.equipment.WarehouseReference">
         SELECT id, warehouse_code AS warehouseCode, warehouse_name AS warehouseName
         FROM erp_warehouse
         WHERE deleted = 0 AND status = 1
         ORDER BY warehouse_code
     </select>
 
-    <select id="locationReferences" resultType="java.util.LinkedHashMap">
+    <select id="locationReferences" resultType="com.feitai.crm.model.equipment.LocationReference">
         SELECT id, warehouse_id AS warehouseId, location_code AS locationCode,
                location_name AS locationName
         FROM erp_location
@@ -106,52 +112,153 @@
         ORDER BY warehouse_id, location_code
     </select>
 
-    <select id="departmentReferences" resultType="java.util.LinkedHashMap">
+    <select id="departmentReferences" resultType="com.feitai.crm.model.equipment.DepartmentReference">
         SELECT id, org_code AS departmentCode, org_name AS departmentName
         FROM sys_org_unit
         WHERE deleted = 0 AND status = 1 AND org_type = 'DEPARTMENT'
         ORDER BY sort_no, org_name
     </select>
 
-    <select id="supplierReferences" resultType="java.util.LinkedHashMap">
+    <select id="supplierReferences" resultType="com.feitai.crm.model.equipment.SupplierReference">
         SELECT id, supplier_code AS supplierCode, supplier_name AS supplierName
         FROM erp_supplier
         WHERE deleted = 0 AND status = 1
         ORDER BY supplier_code
     </select>
 
-    <select id="devices" resultType="java.util.LinkedHashMap">
-        SELECT e.id, e.equipment_code AS equipmentCode,
-               e.equipment_name AS equipmentName,
-               e.equipment_type AS equipmentType, e.specification, e.manufacturer,
-               e.purchase_date AS purchaseDate,
-               e.maintenance_cycle_days AS maintenanceCycleDays,
-               e.last_maintenance_date AS lastMaintenanceDate,
-               DATE_ADD(
-                   COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
-                   INTERVAL e.maintenance_cycle_days DAY
-               ) AS nextMaintenanceDate,
-               CASE
-                   WHEN DATE_ADD(
-                       COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
-                       INTERVAL e.maintenance_cycle_days DAY
-                   ) &lt; CURRENT_DATE THEN 1
-                   ELSE 0
-               END AS overdue,
-               e.manager_name AS managerName, e.status,
-               CASE e.status
-                   WHEN 1 THEN '正常'
-                   WHEN 2 THEN '维修中'
-                   WHEN 3 THEN '停机'
-                   WHEN 4 THEN '报废'
-                   ELSE '停用'
-               END AS statusName,
-               e.workshop_id AS workshopId, ws.workshop_name AS workshopName,
-               e.line_id AS lineId, pl.line_name AS lineName, e.remark
+    <sql id="deviceColumns">
+        e.id, e.equipment_code AS equipmentCode,
+        e.equipment_name AS equipmentName,
+        e.equipment_type AS equipmentType, e.specification, e.manufacturer,
+        e.purchase_date AS purchaseDate,
+        e.maintenance_cycle_days AS maintenanceCycleDays,
+        e.last_maintenance_date AS lastMaintenanceDate,
+        DATE_ADD(
+            COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
+            INTERVAL e.maintenance_cycle_days DAY
+        ) AS nextMaintenanceDate,
+        CASE
+            WHEN DATE_ADD(
+                COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
+                INTERVAL e.maintenance_cycle_days DAY
+            ) &lt; CURRENT_DATE THEN 1
+            ELSE 0
+        END AS overdue,
+        e.manager_name AS managerName, e.status,
+        CASE e.status
+            WHEN 1 THEN '正常'
+            WHEN 2 THEN '维修中'
+            WHEN 3 THEN '停机'
+            WHEN 4 THEN '报废'
+            ELSE '停用'
+        END AS statusName,
+        e.workshop_id AS workshopId, ws.workshop_name AS workshopName,
+        e.line_id AS lineId, pl.line_name AS lineName, e.remark
+    </sql>
+
+    <sql id="deviceFrom">
         FROM erp_equipment e
         LEFT JOIN erp_workshop ws ON ws.id = e.workshop_id
         LEFT JOIN erp_production_line pl ON pl.id = e.line_id
-        ORDER BY e.status, e.equipment_code
+    </sql>
+
+    <sql id="deviceFilters">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    e.equipment_code LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_type LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.manager_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR ws.workshop_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR pl.line_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR CASE e.status
+                        WHEN 1 THEN '正常'
+                        WHEN 2 THEN '维修中'
+                        WHEN 3 THEN '停机'
+                        WHEN 4 THEN '报废'
+                        ELSE '停用'
+                    END LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="equipmentOptions" resultType="com.feitai.crm.model.equipment.EquipmentOption">
+        SELECT id, equipment_code AS equipmentCode,
+               equipment_name AS equipmentName,
+               equipment_type AS equipmentType,
+               manager_name AS managerName,
+               line_id AS lineId, status
+        FROM erp_equipment
+        WHERE status != 4
+        ORDER BY equipment_code, id
+    </select>
+
+    <select id="sparePartOptions" resultType="com.feitai.crm.model.equipment.SparePartOption">
+        SELECT p.id, p.part_code AS partCode, p.part_name AS partName,
+               p.equipment_type AS equipmentType, p.status,
+               m.standard_cost AS referencePrice,
+               COALESCE(st.total_stock, 0) AS totalStock
+        FROM eq_spare_part p
+        JOIN erp_material m
+          ON m.id = p.material_id AND m.deleted = 0
+        LEFT JOIN (
+            SELECT material_id, SUM(quantity) AS total_stock
+            FROM inv_stock
+            GROUP BY material_id
+        ) st ON st.material_id = p.material_id
+        WHERE p.deleted = 0 AND p.status = 1
+        ORDER BY p.part_code, p.id
+    </select>
+
+    <select id="attentionDevices" resultType="com.feitai.crm.model.equipment.EquipmentDevice">
+        SELECT <include refid="deviceColumns"/>
+        <include refid="deviceFrom"/>
+        WHERE e.status = 3
+           OR DATE_ADD(
+               COALESCE(e.last_maintenance_date, e.purchase_date, CURRENT_DATE),
+               INTERVAL e.maintenance_cycle_days DAY
+           ) &lt; CURRENT_DATE
+        ORDER BY overdue DESC, e.status DESC, e.equipment_code, e.id
+        LIMIT 8
+    </select>
+
+    <select id="openDowntimeOptions" resultType="com.feitai.crm.model.equipment.DowntimeOption">
+        SELECT id, downtime_no AS downtimeNo, equipment_id AS equipmentId,
+               downtime_type AS downtimeType
+        FROM eq_downtime
+        WHERE status = 'OPEN'
+        ORDER BY started_at DESC, id DESC
+    </select>
+
+    <select id="maintenanceOptions" resultType="com.feitai.crm.model.equipment.MaintenanceOption">
+        SELECT id, maintenance_no AS maintenanceNo,
+               equipment_id AS equipmentId,
+               maintenance_type AS maintenanceType, status
+        FROM eq_maintenance
+        WHERE status IN ('PENDING', 'IN_PROGRESS', 'COMPLETED')
+        ORDER BY id DESC
+    </select>
+
+    <select id="countDevices" resultType="int">
+        SELECT COUNT(*)
+        <include refid="deviceFrom"/>
+        <include refid="deviceFilters"/>
+    </select>
+
+    <select id="devices" resultType="com.feitai.crm.model.equipment.EquipmentDevice">
+        SELECT <include refid="deviceColumns"/>
+        <include refid="deviceFrom"/>
+        <include refid="deviceFilters"/>
+        ORDER BY e.status, e.equipment_code, e.id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="deviceDetail" resultType="com.feitai.crm.model.equipment.EquipmentDevice">
+        SELECT <include refid="deviceColumns"/>
+        <include refid="deviceFrom"/>
+        WHERE e.id = #{id}
     </select>
 
     <select id="equipmentType" resultType="java.lang.String">
@@ -159,7 +266,7 @@
         WHERE id = #{equipmentId} AND status != 4
     </select>
 
-    <insert id="insertDeviceRow" parameterType="map"
+    <insert id="insertDeviceRow" parameterType="com.feitai.crm.model.equipment.DeviceInsert"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO erp_equipment
             (equipment_code, equipment_name, equipment_type, specification,
@@ -188,7 +295,7 @@
         WHERE id = #{id}
     </update>
 
-    <select id="lockedDevice" resultType="java.util.LinkedHashMap">
+    <select id="lockedDevice" resultType="com.feitai.crm.model.equipment.EquipmentDevice">
         SELECT e.id, e.equipment_code AS equipmentCode,
                e.equipment_name AS equipmentName,
                e.equipment_type AS equipmentType,
@@ -246,7 +353,7 @@
         WHERE id = #{equipmentId}
     </update>
 
-    <select id="templatesByType" resultType="java.util.LinkedHashMap">
+    <select id="templatesByType" resultType="com.feitai.crm.model.equipment.CheckTemplate">
         SELECT id, template_code AS templateCode,
                equipment_type AS equipmentType, item_name AS itemName,
                check_method AS checkMethod, sort_no AS sortNo
@@ -255,29 +362,78 @@
         ORDER BY sort_no, id
     </select>
 
-    <select id="checks" resultType="java.util.LinkedHashMap">
-        SELECT r.id, r.check_no AS checkNo, r.check_month AS checkMonth,
-               r.checker, r.status, r.confirmed_at AS confirmedAt, r.remark,
-               e.id AS equipmentId, e.equipment_code AS equipmentCode,
-               e.equipment_name AS equipmentName,
-               (SELECT COUNT(*) FROM eq_check_item i WHERE i.record_id = r.id)
-                   AS itemCount,
-               (SELECT COUNT(*) FROM eq_check_item i
-                WHERE i.record_id = r.id AND i.check_result = 'NG') AS ngCount,
-               r.created_at AS createdAt
+    <sql id="checkColumns">
+        r.id, r.check_no AS checkNo, r.check_month AS checkMonth,
+        r.checker, r.status, r.confirmed_at AS confirmedAt, r.remark,
+        e.id AS equipmentId, e.equipment_code AS equipmentCode,
+        e.equipment_name AS equipmentName,
+        COALESCE(ic.item_count, 0) AS itemCount,
+        COALESCE(ic.ng_count, 0) AS ngCount,
+        r.created_at AS createdAt
+    </sql>
+
+    <sql id="checkFrom">
         FROM eq_check_record r
         JOIN erp_equipment e ON e.id = r.equipment_id
-        ORDER BY r.check_month DESC, r.id DESC
+        LEFT JOIN (
+            SELECT record_id,
+                   COUNT(*) AS item_count,
+                   SUM(CASE WHEN check_result = 'NG' THEN 1 ELSE 0 END)
+                       AS ng_count
+            FROM eq_check_item
+            GROUP BY record_id
+        ) ic ON ic.record_id = r.id
+    </sql>
+
+    <sql id="checkFilters">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    r.check_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_code LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR DATE_FORMAT(r.check_month, '%Y-%m')
+                        LIKE CONCAT('%', #{keyword}, '%')
+                    OR r.checker LIKE CONCAT('%', #{keyword}, '%')
+                    OR r.status LIKE CONCAT('%', #{keyword}, '%')
+                    OR CASE r.status
+                        WHEN 'CONFIRMED' THEN '已确认'
+                        WHEN 'CANCELLED' THEN '已作废'
+                        ELSE r.status
+                    END LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="countChecks" resultType="int">
+        SELECT COUNT(*)
+        <include refid="checkFrom"/>
+        <include refid="checkFilters"/>
     </select>
 
-    <select id="lockedRecord" resultType="java.util.LinkedHashMap">
+    <select id="checks" resultType="com.feitai.crm.model.equipment.CheckRecord">
+        SELECT <include refid="checkColumns"/>
+        <include refid="checkFrom"/>
+        <include refid="checkFilters"/>
+        ORDER BY r.check_month DESC, r.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="checkDetail" resultType="com.feitai.crm.model.equipment.CheckRecord">
+        SELECT <include refid="checkColumns"/>
+        <include refid="checkFrom"/>
+        WHERE r.id = #{id}
+    </select>
+
+    <select id="lockedRecord" resultType="com.feitai.crm.model.equipment.CheckRecord">
         SELECT id, status
         FROM eq_check_record
         WHERE equipment_id = #{equipmentId} AND check_month = #{month}
         FOR UPDATE
     </select>
 
-    <insert id="insertRecordRow" parameterType="map"
+    <insert id="insertRecordRow" parameterType="com.feitai.crm.model.equipment.CheckRecordInsert"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO eq_check_record
             (check_no, equipment_id, check_month, checker, status,
@@ -326,46 +482,155 @@
              #{abnormalDescription}, #{downtimeId}, #{maintenanceId}, #{checker})
     </insert>
 
-    <select id="downtimes" resultType="java.util.LinkedHashMap">
-        SELECT d.id, d.downtime_no AS downtimeNo,
-               d.equipment_id AS equipmentId, e.equipment_code AS equipmentCode,
-               e.equipment_name AS equipmentName, d.line_id AS lineId,
-               pl.line_name AS lineName, d.shift_id AS shiftId,
-               s.shift_name AS shiftName, d.downtime_type AS downtimeType,
-               d.started_at AS startedAt, d.ended_at AS endedAt,
-               d.duration_minutes AS durationMinutes, d.reason, d.handler,
-               d.maintenance_id AS maintenanceId, d.status,
-               d.created_at AS createdAt
+    <sql id="downtimeColumns">
+        d.id, d.downtime_no AS downtimeNo,
+        d.equipment_id AS equipmentId, e.equipment_code AS equipmentCode,
+        e.equipment_name AS equipmentName, d.line_id AS lineId,
+        pl.line_name AS lineName, d.shift_id AS shiftId,
+        s.shift_name AS shiftName, d.downtime_type AS downtimeType,
+        d.started_at AS startedAt, d.ended_at AS endedAt,
+        d.duration_minutes AS durationMinutes, d.reason, d.handler,
+        d.maintenance_id AS maintenanceId, d.status,
+        d.created_at AS createdAt
+    </sql>
+
+    <sql id="downtimeFrom">
         FROM eq_downtime d
         JOIN erp_equipment e ON e.id = d.equipment_id
         LEFT JOIN erp_production_line pl ON pl.id = d.line_id
         LEFT JOIN erp_shift s ON s.id = d.shift_id
-        ORDER BY CASE d.status WHEN 'OPEN' THEN 0 ELSE 1 END,
-                 d.started_at DESC
+    </sql>
+
+    <sql id="downtimeFilters">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    d.downtime_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_code LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR pl.line_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR s.shift_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR d.reason LIKE CONCAT('%', #{keyword}, '%')
+                    OR d.handler LIKE CONCAT('%', #{keyword}, '%')
+                    OR d.downtime_type LIKE CONCAT('%', #{keyword}, '%')
+                    OR d.status LIKE CONCAT('%', #{keyword}, '%')
+                    OR CASE d.downtime_type
+                        WHEN 'FAULT' THEN '故障停机'
+                        WHEN 'MAINTENANCE' THEN '计划保养'
+                        WHEN 'CHANGEOVER' THEN '换型'
+                        WHEN 'WAITING_MATERIAL' THEN '待料'
+                        WHEN 'OTHER' THEN '其他'
+                        ELSE d.downtime_type
+                    END LIKE CONCAT('%', #{keyword}, '%')
+                    OR CASE d.status
+                        WHEN 'OPEN' THEN '停机中'
+                        WHEN 'CLOSED' THEN '已恢复'
+                        WHEN 'CANCELLED' THEN '已作废'
+                        ELSE d.status
+                    END LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="countDowntimes" resultType="int">
+        SELECT COUNT(*)
+        <include refid="downtimeFrom"/>
+        <include refid="downtimeFilters"/>
     </select>
 
-    <select id="maintenances" resultType="java.util.LinkedHashMap">
-        SELECT m.id, m.maintenance_no AS maintenanceNo,
-               m.equipment_id AS equipmentId, e.equipment_code AS equipmentCode,
-               e.equipment_name AS equipmentName, m.downtime_id AS downtimeId,
-               d.downtime_no AS downtimeNo,
-               m.maintenance_type AS maintenanceType,
-               m.plan_start_time AS planStartTime,
-               m.plan_end_time AS planEndTime,
-               m.actual_start_time AS actualStartTime,
-               m.actual_end_time AS actualEndTime, m.content, m.maintainer,
-               m.checker, m.check_time AS checkTime,
-               m.check_result AS checkResult, m.cost_amount AS costAmount,
-               m.status, m.remark, m.created_at AS createdAt
+    <select id="downtimes" resultType="com.feitai.crm.model.equipment.DowntimeRecord">
+        SELECT <include refid="downtimeColumns"/>
+        <include refid="downtimeFrom"/>
+        <include refid="downtimeFilters"/>
+        ORDER BY CASE d.status WHEN 'OPEN' THEN 0 ELSE 1 END,
+                 d.started_at DESC, d.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="downtimeDetail" resultType="com.feitai.crm.model.equipment.DowntimeRecord">
+        SELECT <include refid="downtimeColumns"/>
+        <include refid="downtimeFrom"/>
+        WHERE d.id = #{id}
+    </select>
+
+    <sql id="maintenanceColumns">
+        m.id, m.maintenance_no AS maintenanceNo,
+        m.equipment_id AS equipmentId, e.equipment_code AS equipmentCode,
+        e.equipment_name AS equipmentName, m.downtime_id AS downtimeId,
+        d.downtime_no AS downtimeNo,
+        m.maintenance_type AS maintenanceType,
+        m.plan_start_time AS planStartTime,
+        m.plan_end_time AS planEndTime,
+        m.actual_start_time AS actualStartTime,
+        m.actual_end_time AS actualEndTime, m.content, m.maintainer,
+        m.checker, m.check_time AS checkTime,
+        m.check_result AS checkResult, m.cost_amount AS costAmount,
+        m.status, m.remark, m.created_at AS createdAt
+    </sql>
+
+    <sql id="maintenanceFrom">
         FROM eq_maintenance m
         JOIN erp_equipment e ON e.id = m.equipment_id
         LEFT JOIN eq_downtime d ON d.id = m.downtime_id
+    </sql>
+
+    <sql id="maintenanceFilters">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    m.maintenance_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_code LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR d.downtime_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR m.content LIKE CONCAT('%', #{keyword}, '%')
+                    OR m.maintainer LIKE CONCAT('%', #{keyword}, '%')
+                    OR m.checker LIKE CONCAT('%', #{keyword}, '%')
+                    OR m.remark LIKE CONCAT('%', #{keyword}, '%')
+                    OR m.maintenance_type LIKE CONCAT('%', #{keyword}, '%')
+                    OR m.status LIKE CONCAT('%', #{keyword}, '%')
+                    OR CASE m.maintenance_type
+                        WHEN 'PERIODIC' THEN '定期保养'
+                        WHEN 'FAULT' THEN '故障维修'
+                        WHEN 'INSPECTION' THEN '点检异常维修'
+                        WHEN 'OVERHAUL' THEN '大修'
+                        ELSE m.maintenance_type
+                    END LIKE CONCAT('%', #{keyword}, '%')
+                    OR CASE m.status
+                        WHEN 'PENDING' THEN '待执行'
+                        WHEN 'IN_PROGRESS' THEN '执行中'
+                        WHEN 'COMPLETED' THEN '已完成'
+                        WHEN 'CANCELLED' THEN '已作废'
+                        ELSE m.status
+                    END LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="countMaintenances" resultType="int">
+        SELECT COUNT(*)
+        <include refid="maintenanceFrom"/>
+        <include refid="maintenanceFilters"/>
+    </select>
+
+    <select id="maintenances" resultType="com.feitai.crm.model.equipment.MaintenanceRecord">
+        SELECT <include refid="maintenanceColumns"/>
+        <include refid="maintenanceFrom"/>
+        <include refid="maintenanceFilters"/>
         ORDER BY CASE m.status
                      WHEN 'PENDING' THEN 0
                      WHEN 'IN_PROGRESS' THEN 1
                      ELSE 2
                  END,
                  m.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="maintenanceDetail" resultType="com.feitai.crm.model.equipment.MaintenanceRecord">
+        SELECT <include refid="maintenanceColumns"/>
+        <include refid="maintenanceFrom"/>
+        WHERE m.id = #{id}
     </select>
 
     <select id="openDowntime" resultType="java.lang.Long">
@@ -383,7 +648,7 @@
         LIMIT 1
     </select>
 
-    <insert id="insertDowntimeRow" parameterType="map"
+    <insert id="insertDowntimeRow" parameterType="com.feitai.crm.model.equipment.DowntimeInsert"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO eq_downtime
             (downtime_no, equipment_id, line_id, shift_id, downtime_type,
@@ -393,7 +658,7 @@
              #{startedAt}, #{reason}, #{handler}, 'OPEN', #{userId})
     </insert>
 
-    <insert id="insertMaintenanceRow" parameterType="map"
+    <insert id="insertMaintenanceRow" parameterType="com.feitai.crm.model.equipment.MaintenanceInsert"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO eq_maintenance
             (maintenance_no, equipment_id, downtime_id, maintenance_type,
@@ -403,14 +668,14 @@
              CURRENT_TIMESTAMP(3), #{content}, #{maintainer}, 'PENDING', #{userId})
     </insert>
 
-    <select id="lockedDowntime" resultType="java.util.LinkedHashMap">
+    <select id="lockedDowntime" resultType="com.feitai.crm.model.equipment.DowntimeRecord">
         SELECT id, equipment_id AS equipmentId, status
         FROM eq_downtime
         WHERE id = #{id}
         FOR UPDATE
     </select>
 
-    <select id="lockedMaintenance" resultType="java.util.LinkedHashMap">
+    <select id="lockedMaintenance" resultType="com.feitai.crm.model.equipment.MaintenanceRecord">
         SELECT id, equipment_id AS equipmentId, downtime_id AS downtimeId, status
         FROM eq_maintenance
         WHERE id = #{id}
@@ -529,86 +794,262 @@
         WHERE id = #{maintenanceId}
     </update>
 
-    <select id="spareParts" resultType="java.util.LinkedHashMap">
-        SELECT p.id, p.part_code AS partCode, p.part_name AS partName,
-               p.material_id AS materialId, m.material_code AS materialCode,
-               m.unit_code AS unitCode, m.specification,
-               m.safety_stock AS safetyStock,
-               m.standard_cost AS referencePrice,
-               p.spare_type AS spareType, p.equipment_type AS equipmentType,
-               p.brand, p.supplier_id AS supplierId,
-               s.supplier_name AS supplierName, p.status, p.remark,
-               COALESCE((
-                   SELECT SUM(st.quantity) FROM inv_stock st
-                   WHERE st.material_id = p.material_id
-               ), 0) AS totalStock,
-               CASE WHEN COALESCE((
-                   SELECT SUM(st.quantity) FROM inv_stock st
-                   WHERE st.material_id = p.material_id
-               ), 0) &lt;= m.safety_stock THEN 1 ELSE 0 END AS lowStock
+    <sql id="sparePartColumns">
+        p.id, p.part_code AS partCode, p.part_name AS partName,
+        p.material_id AS materialId, m.material_code AS materialCode,
+        m.unit_code AS unitCode, m.specification,
+        m.safety_stock AS safetyStock,
+        m.standard_cost AS referencePrice,
+        p.spare_type AS spareType, p.equipment_type AS equipmentType,
+        p.brand, p.supplier_id AS supplierId,
+        s.supplier_name AS supplierName, p.status, p.remark,
+        COALESCE(st.total_stock, 0) AS totalStock,
+        CASE
+            WHEN COALESCE(st.total_stock, 0) &lt;= COALESCE(m.safety_stock, 0)
+            THEN 1 ELSE 0
+        END AS lowStock
+    </sql>
+
+    <sql id="sparePartFrom">
         FROM eq_spare_part p
         JOIN erp_material m ON m.id = p.material_id
         LEFT JOIN erp_supplier s ON s.id = p.supplier_id
+        LEFT JOIN (
+            SELECT material_id, SUM(quantity) AS total_stock
+            FROM inv_stock
+            GROUP BY material_id
+        ) st ON st.material_id = p.material_id
+    </sql>
+
+    <sql id="sparePartFilters">
         WHERE p.deleted = 0
-        ORDER BY p.part_code
+        <if test="keyword != null and keyword != ''">
+            AND (
+                p.part_code LIKE CONCAT('%', #{keyword}, '%')
+                OR p.part_name LIKE CONCAT('%', #{keyword}, '%')
+                OR p.material_id IN (
+                    SELECT id FROM erp_material
+                    WHERE material_code LIKE CONCAT('%', #{keyword}, '%')
+                )
+                OR p.equipment_type LIKE CONCAT('%', #{keyword}, '%')
+                OR p.brand LIKE CONCAT('%', #{keyword}, '%')
+                OR s.supplier_name LIKE CONCAT('%', #{keyword}, '%')
+                OR CASE
+                    WHEN COALESCE(st.total_stock, 0) &lt;=
+                         COALESCE(m.safety_stock, 0)
+                    THEN '库存预警 偏低'
+                    ELSE '库存正常'
+                END LIKE CONCAT('%', #{keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <select id="countSpareParts" resultType="int">
+        SELECT COUNT(*)
+        <include refid="sparePartFrom"/>
+        <include refid="sparePartFilters"/>
     </select>
 
-    <select id="spareInventory" resultType="java.util.LinkedHashMap">
-        SELECT s.id, p.id AS sparePartId, p.part_code AS partCode,
-               p.part_name AS partName, m.unit_code AS unitCode,
-               s.warehouse_id AS warehouseId,
-               w.warehouse_name AS warehouseName,
-               s.location_id AS locationId,
-               COALESCE(l.location_code, '-') AS locationCode,
-               s.batch_no AS batchNo, s.quantity,
-               s.locked_quantity AS lockedQuantity,
-               (s.quantity - s.locked_quantity) AS availableQuantity,
-               s.unit_cost AS unitCost,
-               (s.quantity * s.unit_cost) AS stockAmount,
-               m.safety_stock AS safetyStock,
-               CASE WHEN s.quantity &lt;= m.safety_stock THEN 1 ELSE 0 END AS lowStock,
-               s.received_at AS receivedAt
+    <select id="spareParts" resultType="com.feitai.crm.model.equipment.SparePart">
+        SELECT <include refid="sparePartColumns"/>
+        <include refid="sparePartFrom"/>
+        <include refid="sparePartFilters"/>
+        ORDER BY p.part_code, p.id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="sparePartDetail" resultType="com.feitai.crm.model.equipment.SparePart">
+        SELECT <include refid="sparePartColumns"/>
+        <include refid="sparePartFrom"/>
+        WHERE p.id = #{id} AND p.deleted = 0
+    </select>
+
+    <sql id="spareInventoryColumns">
+        s.id, p.id AS sparePartId, p.part_code AS partCode,
+        p.part_name AS partName, m.unit_code AS unitCode,
+        s.warehouse_id AS warehouseId,
+        w.warehouse_name AS warehouseName,
+        s.location_id AS locationId,
+        COALESCE(l.location_code, '-') AS locationCode,
+        s.batch_no AS batchNo, s.quantity,
+        s.locked_quantity AS lockedQuantity,
+        (s.quantity - s.locked_quantity) AS availableQuantity,
+        s.unit_cost AS unitCost,
+        (s.quantity * s.unit_cost) AS stockAmount,
+        m.safety_stock AS safetyStock,
+        CASE WHEN s.quantity &lt;= m.safety_stock THEN 1 ELSE 0 END AS lowStock,
+        s.received_at AS receivedAt
+    </sql>
+
+    <sql id="spareInventoryFrom">
         FROM inv_stock s
-        JOIN eq_spare_part p ON p.material_id = s.material_id AND p.deleted = 0
-        JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0
-        JOIN erp_warehouse w ON w.id = s.warehouse_id AND w.deleted = 0
+        JOIN eq_spare_part p
+          ON p.material_id = s.material_id AND p.deleted = 0
+        JOIN erp_material m
+          ON m.id = s.material_id AND m.deleted = 0
+        JOIN erp_warehouse w
+          ON w.id = s.warehouse_id AND w.deleted = 0
         LEFT JOIN erp_location l ON l.id = s.location_id
+    </sql>
+
+    <sql id="spareInventoryFilters">
         WHERE s.quantity &gt; 0
-        ORDER BY p.part_code, s.warehouse_id, s.location_id, s.received_at
+        <if test="keyword != null and keyword != ''">
+            AND (
+                p.part_code LIKE CONCAT('%', #{keyword}, '%')
+                OR p.part_name LIKE CONCAT('%', #{keyword}, '%')
+                OR w.warehouse_name LIKE CONCAT('%', #{keyword}, '%')
+                OR l.location_code LIKE CONCAT('%', #{keyword}, '%')
+                OR s.batch_no LIKE CONCAT('%', #{keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <select id="countSpareInventory" resultType="int">
+        SELECT COUNT(*)
+        <include refid="spareInventoryFrom"/>
+        <include refid="spareInventoryFilters"/>
     </select>
 
-    <select id="spareInbounds" resultType="java.util.LinkedHashMap">
-        SELECT i.id, i.inbound_no AS inboundNo,
-               i.inbound_date AS inboundDate, i.source_type AS sourceType,
-               i.supplier_id AS supplierId, s.supplier_name AS supplierName,
-               i.source_no AS sourceNo, i.status,
-               i.total_amount AS totalAmount, i.posted_at AS postedAt,
-               i.remark, i.created_at AS createdAt,
-               (SELECT COUNT(*) FROM eq_spare_inbound_item x
-                WHERE x.inbound_id = i.id) AS itemCount
+    <select id="spareInventory" resultType="com.feitai.crm.model.equipment.SpareInventoryLine">
+        SELECT <include refid="spareInventoryColumns"/>
+        <include refid="spareInventoryFrom"/>
+        <include refid="spareInventoryFilters"/>
+        ORDER BY p.part_code, s.warehouse_id, s.location_id,
+                 s.received_at, s.id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="spareInboundColumns">
+        i.id, i.inbound_no AS inboundNo,
+        i.inbound_date AS inboundDate, i.source_type AS sourceType,
+        i.supplier_id AS supplierId, s.supplier_name AS supplierName,
+        i.source_no AS sourceNo, i.status,
+        i.total_amount AS totalAmount, i.posted_at AS postedAt,
+        i.remark, i.created_at AS createdAt,
+        COALESCE(ic.item_count, 0) AS itemCount
+    </sql>
+
+    <sql id="spareInboundFrom">
         FROM eq_spare_inbound i
         LEFT JOIN erp_supplier s ON s.id = i.supplier_id
-        ORDER BY i.id DESC
+        LEFT JOIN (
+            SELECT inbound_id, COUNT(*) AS item_count
+            FROM eq_spare_inbound_item
+            GROUP BY inbound_id
+        ) ic ON ic.inbound_id = i.id
+    </sql>
+
+    <sql id="spareInboundFilters">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    i.inbound_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR s.supplier_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR i.source_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR i.status LIKE CONCAT('%', #{keyword}, '%')
+                    OR DATE_FORMAT(i.inbound_date, '%Y-%m-%d')
+                        LIKE CONCAT('%', #{keyword}, '%')
+                    OR CASE i.status
+                        WHEN 'DRAFT' THEN '草稿'
+                        WHEN 'POSTED' THEN '已过账'
+                        WHEN 'CANCELLED' THEN '已作废'
+                        ELSE i.status
+                    END LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="countSpareInbounds" resultType="int">
+        SELECT COUNT(*)
+        <include refid="spareInboundFrom"/>
+        <include refid="spareInboundFilters"/>
     </select>
 
-    <select id="spareIssues" resultType="java.util.LinkedHashMap">
-        SELECT i.id, i.issue_no AS issueNo, i.issue_date AS issueDate,
-               i.equipment_id AS equipmentId,
-               e.equipment_code AS equipmentCode,
-               e.equipment_name AS equipmentName,
-               i.maintenance_id AS maintenanceId,
-               m.maintenance_no AS maintenanceNo,
-               i.department_id AS departmentId,
-               o.org_name AS departmentName, i.requester, i.status,
-               i.total_amount AS totalAmount, i.posted_at AS postedAt,
-               i.remark, i.created_at AS createdAt,
-               (SELECT COUNT(*) FROM eq_spare_issue_item x
-                WHERE x.issue_id = i.id) AS itemCount
+    <select id="spareInbounds" resultType="com.feitai.crm.model.equipment.SpareInbound">
+        SELECT <include refid="spareInboundColumns"/>
+        <include refid="spareInboundFrom"/>
+        <include refid="spareInboundFilters"/>
+        ORDER BY i.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="spareInboundDetail" resultType="com.feitai.crm.model.equipment.SpareInbound">
+        SELECT <include refid="spareInboundColumns"/>
+        <include refid="spareInboundFrom"/>
+        WHERE i.id = #{id}
+    </select>
+
+    <sql id="spareIssueColumns">
+        i.id, i.issue_no AS issueNo, i.issue_date AS issueDate,
+        i.equipment_id AS equipmentId,
+        e.equipment_code AS equipmentCode,
+        e.equipment_name AS equipmentName,
+        i.maintenance_id AS maintenanceId,
+        m.maintenance_no AS maintenanceNo,
+        i.department_id AS departmentId,
+        o.org_name AS departmentName, i.requester, i.status,
+        i.total_amount AS totalAmount, i.posted_at AS postedAt,
+        i.remark, i.created_at AS createdAt,
+        COALESCE(ic.item_count, 0) AS itemCount
+    </sql>
+
+    <sql id="spareIssueFrom">
         FROM eq_spare_issue i
         JOIN erp_equipment e ON e.id = i.equipment_id
         LEFT JOIN eq_maintenance m ON m.id = i.maintenance_id
         LEFT JOIN sys_org_unit o ON o.id = i.department_id
+        LEFT JOIN (
+            SELECT issue_id, COUNT(*) AS item_count
+            FROM eq_spare_issue_item
+            GROUP BY issue_id
+        ) ic ON ic.issue_id = i.id
+    </sql>
+
+    <sql id="spareIssueFilters">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    i.issue_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_code LIKE CONCAT('%', #{keyword}, '%')
+                    OR e.equipment_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR m.maintenance_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR o.org_name LIKE CONCAT('%', #{keyword}, '%')
+                    OR i.requester LIKE CONCAT('%', #{keyword}, '%')
+                    OR i.status LIKE CONCAT('%', #{keyword}, '%')
+                    OR DATE_FORMAT(i.issue_date, '%Y-%m-%d')
+                        LIKE CONCAT('%', #{keyword}, '%')
+                    OR CASE i.status
+                        WHEN 'DRAFT' THEN '草稿'
+                        WHEN 'POSTED' THEN '已过账'
+                        WHEN 'REVERSED' THEN '已退回'
+                        WHEN 'CANCELLED' THEN '已作废'
+                        ELSE i.status
+                    END LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="countSpareIssues" resultType="int">
+        SELECT COUNT(*)
+        <include refid="spareIssueFrom"/>
+        <include refid="spareIssueFilters"/>
+    </select>
+
+    <select id="spareIssues" resultType="com.feitai.crm.model.equipment.SpareIssue">
+        SELECT <include refid="spareIssueColumns"/>
+        <include refid="spareIssueFrom"/>
+        <include refid="spareIssueFilters"/>
         ORDER BY i.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="spareIssueDetail" resultType="com.feitai.crm.model.equipment.SpareIssue">
+        SELECT <include refid="spareIssueColumns"/>
+        <include refid="spareIssueFrom"/>
+        WHERE i.id = #{id}
     </select>
 
     <select id="sparePartCodeCount" resultType="int">
@@ -622,7 +1063,7 @@
         LIMIT 1
     </select>
 
-    <insert id="insertMaterialRow" parameterType="map"
+    <insert id="insertMaterialRow" parameterType="com.feitai.crm.model.equipment.MaterialInsert"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO erp_material
             (material_code, material_name, specification, category_id,
@@ -634,7 +1075,7 @@
              #{safetyStock}, #{status}, #{remark})
     </insert>
 
-    <insert id="insertSparePartRow" parameterType="map"
+    <insert id="insertSparePartRow" parameterType="com.feitai.crm.model.equipment.SparePartInsert"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO eq_spare_part
             (part_code, part_name, material_id, spare_type, equipment_type,
@@ -713,7 +1154,7 @@
         SELECT standard_cost FROM erp_material WHERE id = #{materialId}
     </select>
 
-    <insert id="insertInboundRow" parameterType="map"
+    <insert id="insertInboundRow" parameterType="com.feitai.crm.model.equipment.SpareInboundInsert"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO eq_spare_inbound
             (inbound_no, inbound_date, source_type, supplier_id, source_no,
@@ -732,7 +1173,7 @@
              #{quantity}, #{unitCost}, #{remark})
     </insert>
 
-    <select id="inboundItems" resultType="java.util.LinkedHashMap">
+    <select id="inboundItems" resultType="com.feitai.crm.model.equipment.InboundItem">
         SELECT i.id, i.spare_part_id AS sparePartId,
                i.warehouse_id AS warehouseId, i.location_id AS locationId,
                i.quantity, i.unit_cost AS unitCost,
@@ -743,7 +1184,7 @@
         ORDER BY i.id
     </select>
 
-    <select id="lockedInbound" resultType="java.util.LinkedHashMap">
+    <select id="lockedInbound" resultType="com.feitai.crm.model.equipment.SpareInbound">
         SELECT id, inbound_no AS inboundNo, status
         FROM eq_spare_inbound
         WHERE id = #{id}
@@ -762,7 +1203,7 @@
         UPDATE eq_spare_inbound SET status = 'CANCELLED' WHERE id = #{id}
     </update>
 
-    <insert id="insertIssueRow" parameterType="map"
+    <insert id="insertIssueRow" parameterType="com.feitai.crm.model.equipment.SpareIssueInsert"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO eq_spare_issue
             (issue_no, equipment_id, maintenance_id, department_id,
@@ -780,7 +1221,7 @@
              #{quantity}, #{unitCost}, #{remark})
     </insert>
 
-    <select id="issueItems" resultType="java.util.LinkedHashMap">
+    <select id="issueItems" resultType="com.feitai.crm.model.equipment.IssueItem">
         SELECT i.id, i.spare_part_id AS sparePartId,
                i.warehouse_id AS warehouseId, i.quantity,
                i.unit_cost AS unitCost, p.material_id AS materialId
@@ -790,7 +1231,7 @@
         ORDER BY i.id
     </select>
 
-    <select id="lockedIssue" resultType="java.util.LinkedHashMap">
+    <select id="lockedIssue" resultType="com.feitai.crm.model.equipment.SpareIssue">
         SELECT id, issue_no AS issueNo,
                maintenance_id AS maintenanceId,
                total_amount AS totalAmount, status
@@ -815,7 +1256,7 @@
         UPDATE eq_spare_issue SET status = 'CANCELLED' WHERE id = #{id}
     </update>
 
-    <select id="issueStockRows" resultType="java.util.LinkedHashMap">
+    <select id="issueStockRows" resultType="com.feitai.crm.model.equipment.IssueStockRow">
         SELECT material_id AS materialId, warehouse_id AS warehouseId,
                location_id AS locationId, batch_no AS batchNo,
                -SUM(quantity_change) AS quantity,

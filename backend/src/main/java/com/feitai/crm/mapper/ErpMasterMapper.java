@@ -3,17 +3,24 @@ package com.feitai.crm.mapper;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.util.List;
-import java.util.Map;
 
+import com.feitai.crm.model.master.BomItemView;
+import com.feitai.crm.model.master.BomView;
+import com.feitai.crm.model.master.CustomerView;
+import com.feitai.crm.model.master.MaterialCategory;
+import com.feitai.crm.model.master.MaterialView;
+import com.feitai.crm.model.master.SupplierView;
+import com.feitai.crm.model.master.UnitView;
+import com.feitai.crm.model.master.WarehouseView;
 import org.apache.ibatis.annotations.Param;
 
 public interface ErpMasterMapper {
 
-    List<Map<String, Object>> units();
+    List<UnitView> units();
 
-    List<Map<String, Object>> categories();
+    List<MaterialCategory> categories();
 
-    List<Map<String, Object>> materials();
+    List<MaterialView> materials();
 
     int insertMaterial(
             @Param("materialCode") String materialCode,
@@ -50,7 +57,7 @@ public interface ErpMasterMapper {
 
     int deleteMaterial(@Param("id") Long id);
 
-    List<Map<String, Object>> suppliers();
+    List<SupplierView> suppliers();
 
     int insertSupplier(
             @Param("supplierCode") String supplierCode,
@@ -79,7 +86,7 @@ public interface ErpMasterMapper {
 
     int deleteSupplier(@Param("id") Long id);
 
-    List<Map<String, Object>> customers();
+    List<CustomerView> customers();
 
     int insertCustomer(
             @Param("customerCode") String customerCode,
@@ -110,7 +117,7 @@ public interface ErpMasterMapper {
 
     int deleteCustomer(@Param("id") Long id);
 
-    List<Map<String, Object>> warehouses();
+    List<WarehouseView> warehouses();
 
     int insertWarehouse(
             @Param("warehouseCode") String warehouseCode,
@@ -135,11 +142,11 @@ public interface ErpMasterMapper {
 
     int deleteWarehouse(@Param("id") Long id);
 
-    List<Map<String, Object>> boms();
+    List<BomView> boms();
 
-    List<Map<String, Object>> bomHeader(@Param("id") Long id);
+    List<BomView> bomHeader(@Param("id") Long id);
 
-    List<Map<String, Object>> bomItems(@Param("bomId") Long bomId);
+    List<BomItemView> bomItems(@Param("bomId") Long bomId);
 
     int insertBom(
             @Param("bomCode") String bomCode,

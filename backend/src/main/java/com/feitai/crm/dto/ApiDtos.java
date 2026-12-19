@@ -24,6 +24,15 @@ public final class ApiDtos {
         public String password;
     }
 
+    public static class ChangePasswordRequest {
+        @NotBlank(message = "不能为空")
+        public String currentPassword;
+
+        @NotBlank(message = "不能为空")
+        @Size(min = 12, max = 72, message = "长度必须为 12-72 位")
+        public String newPassword;
+    }
+
     public static class OrgUnitRequest {
         public Long parentId = 0L;
 
@@ -84,7 +93,7 @@ public final class ApiDtos {
         @Size(max = 64)
         public String username;
 
-        @Size(min = 8, max = 64, message = "长度必须为 8-64 位")
+        @Size(max = 72, message = "长度不能超过 72 位")
         public String initialPassword;
     }
 

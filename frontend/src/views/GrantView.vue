@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
-import { can } from '../auth'
+import { can, loadCurrentUser } from '../auth'
 import { buildTree } from '../utils/tree'
 
 const loading = ref(false)
@@ -136,6 +136,7 @@ async function saveGrants() {
       })),
     })
     ElMessage.success('人员授权已保存')
+    await loadCurrentUser(true)
     await selectUser(selectedUser.value)
     await loadBase()
   } catch (error) {

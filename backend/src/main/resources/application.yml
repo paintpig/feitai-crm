@@ -2,7 +2,9 @@ spring:
   application:
     name: feitai-crm-backend
   config:
-    import: optional:file:./.env[.properties]
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:./.env.local[.properties]
   datasource:
     url: jdbc:mysql://127.0.0.1:3306/feitai_erp?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
     username: feitai_app
@@ -27,6 +29,12 @@ server:
 
 app:
   jwt:
-    secret: ${FEITAI_JWT_SECRET:feitai-erp-local-dev-secret-change-before-production}
+    secret: ${FEITAI_JWT_SECRET}
     expiration-hours: 12
+  bootstrap:
+    admin-password: ${FEITAI_BOOTSTRAP_ADMIN_PASSWORD:}
+    sample-data-enabled: ${APP_BOOTSTRAP_SAMPLE_DATA_ENABLED:false}
+  authorization-cache:
+    ttl-seconds: 300
+    maximum-size: 10000
 

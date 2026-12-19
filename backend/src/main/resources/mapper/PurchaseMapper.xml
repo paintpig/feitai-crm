@@ -4,42 +4,205 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.feitai.crm.mapper.PurchaseMapper">
 
-    <select id="requisitions" resultType="java.util.LinkedHashMap">
-        SELECT r.id, r.req_no AS reqNo, r.applicant_id AS applicantId,
-               COALESCE(e.full_name, u.username, '未指定') AS applicantName,
-               r.required_date AS requiredDate, r.status, r.remark,
-               r.created_at AS createdAt,
-               (SELECT COUNT(*) FROM pur_requisition_item i WHERE i.requisition_id = r.id) AS itemCount
+    <select id="countRequisitions" resultType="java.lang.Long">
+        SELECT COUNT(*)
         FROM pur_requisition r
         LEFT JOIN hr_employee e ON e.id = r.applicant_id
         LEFT JOIN sys_user u ON u.employee_id = e.id AND u.deleted = 0
-        ORDER BY r.id DESC
+        <where>
+            <if test="keyword != null and keyword != ''">
+                r.req_no LIKE #{keyword}
+                OR e.full_name LIKE #{keyword}
+                OR u.username LIKE #{keyword}
+                OR r.status LIKE #{keyword}
+            </if>
+        </where>
     </select>
 
-    <select id="orders" resultType="java.util.LinkedHashMap">
+    <select id="requisitions" resultType="com.feitai.crm.model.purchase.RequisitionView">
+        SELECT r.id, r.req_no AS reqNo, r.applicant_id AS applicantId,
+               COALESCE(e.full_name, u.username, '未指定') AS applicantName,
+               r.required_date AS requiredDate, r.status, r.remark,
+               r.created_at AS createdAt, COALESCE(i.item_count, 0) AS itemCount
+        FROM pur_requisition r
+        LEFT JOIN hr_employee e ON e.id = r.applicant_id
+        LEFT JOIN sys_user u ON u.employee_id = e.id AND u.deleted = 0
+        LEFT JOIN (
+            SELECT requisition_id, COUNT(*) AS item_count
+            FROM pur_requisition_item
+            GROUP BY requisition_id
+        ) i ON i.requisition_id = r.id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                r.req_no LIKE #{keyword}
+                OR e.full_name LIKE #{keyword}
+                OR u.username LIKE #{keyword}
+                OR r.status LIKE #{keyword}
+            </if>
+        </where>
+        ORDER BY r.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countOrders" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM pur_order o
+        JOIN erp_supplier s ON s.id = o.supplier_id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                o.order_no LIKE #{keyword}
+                OR s.supplier_name LIKE #{keyword}
+                OR o.status LIKE #{keyword}
+            </if>
+        </where>
+    </select>
+
+    <select id="orders" resultType="com.feitai.crm.model.purchase.PurchaseOrderView">
         SELECT o.id, o.order_no AS orderNo, o.supplier_id AS supplierId,
                s.supplier_name AS supplierName, o.order_date AS orderDate,
                o.expected_date AS expectedDate, o.status, o.total_amount AS totalAmount,
                o.remark, o.created_at AS createdAt,
-               (SELECT COUNT(*) FROM pur_order_item i WHERE i.order_id = o.id) AS itemCount,
-               (SELECT COALESCE(SUM(i.received_quantity), 0) FROM pur_order_item i
-                    WHERE i.order_id = o.id) AS receivedQuantity
-        FROM pur_order o JOIN erp_supplier s ON s.id = o.supplier_id
+               COALESCE(i.item_count, 0) AS itemCount,
+               COALESCE(i.received_quantity, 0) AS receivedQuantity
+        FROM pur_order o
+        JOIN erp_supplier s ON s.id = o.supplier_id
+        LEFT JOIN (
+            SELECT order_id, COUNT(*) AS item_count,
+                   SUM(received_quantity) AS received_quantity
+            FROM pur_order_item
+            GROUP BY order_id
+        ) i ON i.order_id = o.id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                o.order_no LIKE #{keyword}
+                OR s.supplier_name LIKE #{keyword}
+                OR o.status LIKE #{keyword}
+            </if>
+        </where>
         ORDER BY o.id DESC
+        LIMIT #{limit} OFFSET #{offset}
     </select>
 
-    <select id="receipts" resultType="java.util.LinkedHashMap">
+    <select id="countReceipts" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM pur_receipt r
+        JOIN pur_order o ON o.id = r.order_id
+        JOIN erp_supplier s ON s.id = r.supplier_id
+        JOIN erp_warehouse w ON w.id = r.warehouse_id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                r.receipt_no LIKE #{keyword}
+                OR o.order_no LIKE #{keyword}
+                OR s.supplier_name LIKE #{keyword}
+                OR w.warehouse_name LIKE #{keyword}
+                OR r.status LIKE #{keyword}
+            </if>
+        </where>
+    </select>
+
+    <select id="receipts" resultType="com.feitai.crm.model.purchase.PurchaseReceiptView">
         SELECT r.id, r.receipt_no AS receiptNo, r.order_id AS orderId,
                o.order_no AS orderNo, r.supplier_id AS supplierId,
                s.supplier_name AS supplierName, r.receipt_date AS receiptDate,
                r.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
                r.status, r.remark, r.created_at AS createdAt,
-               (SELECT COUNT(*) FROM pur_receipt_item i WHERE i.receipt_id = r.id) AS itemCount
+               COALESCE(i.item_count, 0) AS itemCount
         FROM pur_receipt r
         JOIN pur_order o ON o.id = r.order_id
         JOIN erp_supplier s ON s.id = r.supplier_id
         JOIN erp_warehouse w ON w.id = r.warehouse_id
+        LEFT JOIN (
+            SELECT receipt_id, COUNT(*) AS item_count
+            FROM pur_receipt_item
+            GROUP BY receipt_id
+        ) i ON i.receipt_id = r.id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                r.receipt_no LIKE #{keyword}
+                OR o.order_no LIKE #{keyword}
+                OR s.supplier_name LIKE #{keyword}
+                OR w.warehouse_name LIKE #{keyword}
+                OR r.status LIKE #{keyword}
+            </if>
+        </where>
         ORDER BY r.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="orderReferences" resultType="com.feitai.crm.model.purchase.PurchaseOrderReference">
+        SELECT o.id, o.order_no AS orderNo, o.supplier_id AS supplierId,
+               s.supplier_name AS supplierName, o.order_date AS orderDate,
+               o.expected_date AS expectedDate, o.status, o.total_amount AS totalAmount
+        FROM pur_order o
+        JOIN erp_supplier s ON s.id = o.supplier_id
+        WHERE o.status NOT IN ('CANCELLED', 'CLOSED')
+          AND EXISTS (
+              SELECT 1 FROM pur_order_item i
+              WHERE i.order_id = o.id AND i.received_quantity &lt; i.quantity
+          )
+        <if test="keyword != null and keyword != ''">
+            AND (o.order_no LIKE #{keyword} OR s.supplier_name LIKE #{keyword})
+        </if>
+        ORDER BY o.id DESC
+        LIMIT 100
+    </select>
+
+    <select id="summary" resultType="com.feitai.crm.model.purchase.PurchaseSummary">
+        SELECT
+            (SELECT COUNT(*) FROM pur_requisition) AS requisitions,
+            (SELECT COUNT(*) FROM pur_order) AS orders,
+            (SELECT COUNT(*) FROM pur_receipt WHERE status NOT IN ('POSTED', 'CANCELLED'))
+                AS pendingReceipts
+    </select>
+
+    <select id="requisitionById" resultType="com.feitai.crm.model.purchase.RequisitionView">
+        SELECT r.id, r.req_no AS reqNo, r.applicant_id AS applicantId,
+               COALESCE(e.full_name, u.username, '未指定') AS applicantName,
+               r.required_date AS requiredDate, r.status, r.remark,
+               r.created_at AS createdAt, COALESCE(i.item_count, 0) AS itemCount
+        FROM pur_requisition r
+        LEFT JOIN hr_employee e ON e.id = r.applicant_id
+        LEFT JOIN sys_user u ON u.employee_id = e.id AND u.deleted = 0
+        LEFT JOIN (
+            SELECT requisition_id, COUNT(*) AS item_count
+            FROM pur_requisition_item GROUP BY requisition_id
+        ) i ON i.requisition_id = r.id
+        WHERE r.id = #{id}
+    </select>
+
+    <select id="orderById" resultType="com.feitai.crm.model.purchase.PurchaseOrderView">
+        SELECT o.id, o.order_no AS orderNo, o.supplier_id AS supplierId,
+               s.supplier_name AS supplierName, o.order_date AS orderDate,
+               o.expected_date AS expectedDate, o.status, o.total_amount AS totalAmount,
+               o.remark, o.created_at AS createdAt,
+               COALESCE(i.item_count, 0) AS itemCount,
+               COALESCE(i.received_quantity, 0) AS receivedQuantity
+        FROM pur_order o
+        JOIN erp_supplier s ON s.id = o.supplier_id
+        LEFT JOIN (
+            SELECT order_id, COUNT(*) AS item_count,
+                   SUM(received_quantity) AS received_quantity
+            FROM pur_order_item GROUP BY order_id
+        ) i ON i.order_id = o.id
+        WHERE o.id = #{id}
+    </select>
+
+    <select id="receiptById" resultType="com.feitai.crm.model.purchase.PurchaseReceiptView">
+        SELECT r.id, r.receipt_no AS receiptNo, r.order_id AS orderId,
+               o.order_no AS orderNo, r.supplier_id AS supplierId,
+               s.supplier_name AS supplierName, r.receipt_date AS receiptDate,
+               r.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
+               r.status, r.remark, r.created_at AS createdAt,
+               COALESCE(i.item_count, 0) AS itemCount
+        FROM pur_receipt r
+        JOIN pur_order o ON o.id = r.order_id
+        JOIN erp_supplier s ON s.id = r.supplier_id
+        JOIN erp_warehouse w ON w.id = r.warehouse_id
+        LEFT JOIN (
+            SELECT receipt_id, COUNT(*) AS item_count
+            FROM pur_receipt_item GROUP BY receipt_id
+        ) i ON i.receipt_id = r.id
+        WHERE r.id = #{id}
     </select>
 
     <insert id="insertRequisition">
@@ -76,12 +239,12 @@
         VALUES (#{orderId}, #{materialId}, #{quantity}, 0, #{unitPrice}, #{amount}, #{remark})
     </insert>
 
-    <select id="orderForReceipt" resultType="java.util.LinkedHashMap">
+    <select id="orderForReceipt" resultType="com.feitai.crm.model.purchase.PurchaseOrderForReceipt">
         SELECT id, supplier_id AS supplierId, status
         FROM pur_order WHERE id = #{orderId}
     </select>
 
-    <select id="outstandingOrderItems" resultType="java.util.LinkedHashMap">
+    <select id="outstandingOrderItems" resultType="com.feitai.crm.model.purchase.PurchaseOutstandingItem">
         SELECT id, material_id AS materialId,
                (quantity - received_quantity) AS quantity, unit_price AS unitPrice
         FROM pur_order_item
@@ -107,13 +270,13 @@
         VALUES (#{receiptId}, #{orderItemId}, #{materialId}, #{quantity}, #{unitPrice})
     </insert>
 
-    <select id="lockedReceipt" resultType="java.util.LinkedHashMap">
+    <select id="lockedReceipt" resultType="com.feitai.crm.model.purchase.PurchaseReceiptLock">
         SELECT id, receipt_no AS receiptNo, order_id AS orderId,
                warehouse_id AS warehouseId, status
         FROM pur_receipt WHERE id = #{receiptId} FOR UPDATE
     </select>
 
-    <select id="receiptItems" resultType="java.util.LinkedHashMap">
+    <select id="receiptItems" resultType="com.feitai.crm.model.purchase.PurchaseReceiptItem">
         SELECT id, order_item_id AS orderItemId, material_id AS materialId,
                quantity, unit_price AS unitPrice, batch_no AS batchNo,
                location_id AS locationId

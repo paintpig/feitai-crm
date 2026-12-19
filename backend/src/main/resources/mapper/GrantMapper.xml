@@ -4,7 +4,7 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.feitai.crm.mapper.GrantMapper">
 
-    <select id="listUsers" resultType="java.util.LinkedHashMap">
+    <select id="listUsers" resultType="com.feitai.crm.model.grant.GrantUserView">
         SELECT u.id,
                u.username,
                u.status,
@@ -21,7 +21,7 @@
         ORDER BY u.id
     </select>
 
-    <select id="listGrants" resultType="java.util.LinkedHashMap">
+    <select id="listGrants" resultType="com.feitai.crm.model.grant.UserRoleGrantView">
         SELECT ur.id,
                ur.role_id AS roleId,
                r.role_code AS roleCode,
@@ -62,7 +62,7 @@
         DELETE FROM sys_user_role WHERE user_id = #{userId}
     </delete>
 
-    <insert id="insertUserRole" parameterType="map"
+    <insert id="insertUserRole" parameterType="com.feitai.crm.model.grant.UserRoleInsert"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO sys_user_role
             (user_id, role_id, grant_org_id, data_scope_type,
@@ -77,13 +77,86 @@
         VALUES (#{grantId}, #{orgId})
     </insert>
 
-    <select id="countActiveRole" resultType="java.lang.Integer">
-        SELECT COUNT(*)
+    <select id="findActiveRole" resultType="com.feitai.crm.model.grant.ActiveRole">
+        SELECT id,
+               role_code AS roleCode,
+               built_in AS builtIn
         FROM sys_role
         WHERE id = #{roleId} AND deleted = 0 AND status = 1
     </select>
 
     <select id="countOrganization" resultType="java.lang.Integer">
         SELECT COUNT(*) FROM sys_org_unit WHERE id = #{orgId} AND deleted = 0
+    </select>
+
+    <select id="findRolePermissionCodes" resultType="java.lang.String">
+        SELECT DISTINCT p.permission_code
+        FROM sys_role_permission rp
+        JOIN sys_permission p ON p.id = rp.permission_id
+            AND p.deleted = 0 AND p.status = 1
+        WHERE rp.role_id = #{roleId} AND rp.deleted = 0
+    </select>
+
+    <select id="findUserPermissionCodes" resultType="java.lang.String">
+        SELECT DISTINCT p.permission_code
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.id = ur.role_id
+            AND r.deleted = 0 AND r.status = 1
+        JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0
+        JOIN sys_permission p ON p.id = rp.permission_id
+            AND p.deleted = 0 AND p.status = 1
+        WHERE ur.user_id = #{userId}
+          AND ur.status = 1
+          AND ur.deleted = 0
+          AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
+          AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
+    </select>
+
+    <select id="findDelegationScopes" resultType="com.feitai.crm.model.grant.DelegationScopeRow">
+        SELECT DISTINCT ur.id,
+               ur.data_scope_type AS dataScopeType,
+               ur.grant_org_id AS grantOrgId
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.id = ur.role_id
+            AND r.deleted = 0 AND r.status = 1
+        JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0
+        JOIN sys_permission p ON p.id = rp.permission_id
+            AND p.deleted = 0 AND p.status = 1
+        WHERE ur.user_id = #{userId}
+          AND p.permission_code = 'grant:edit'
+          AND ur.status = 1
+          AND ur.deleted = 0
+          AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
+          AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
+    </select>
+
+    <select id="findOrgTreeIds" resultType="java.lang.Long">
+        SELECT child.id
+        FROM sys_org_unit grant_org
+        JOIN sys_org_unit child
+          ON child.tree_path LIKE CONCAT(grant_org.tree_path, '%')
+        WHERE grant_org.id = #{grantOrgId} AND child.deleted = 0
+    </select>
+
+    <select id="countTreeScope" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.id = ur.role_id
+            AND r.deleted = 0 AND r.status = 1
+        JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0
+        JOIN sys_permission p ON p.id = rp.permission_id
+            AND p.deleted = 0 AND p.status = 1
+        JOIN sys_org_unit grant_org ON grant_org.id = ur.grant_org_id
+            AND grant_org.deleted = 0
+        JOIN sys_org_unit target_org ON target_org.id = #{targetOrgId}
+            AND target_org.deleted = 0
+        WHERE ur.user_id = #{userId}
+          AND p.permission_code = 'grant:edit'
+          AND ur.data_scope_type = 'ORG_TREE'
+          AND target_org.tree_path LIKE CONCAT(grant_org.tree_path, '%')
+          AND ur.status = 1
+          AND ur.deleted = 0
+          AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
+          AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
     </select>
 </mapper>

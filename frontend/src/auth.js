@@ -1,10 +1,15 @@
 import { reactive } from 'vue'
-import { api, clearToken, getToken, setToken } from './api'
+import { api, clearToken, getToken, setToken, setUnauthorizedHandler } from './api'
 
 export const auth = reactive({
   token: getToken(),
   user: null,
   loading: false,
+})
+
+setUnauthorizedHandler(() => {
+  auth.token = null
+  auth.user = null
 })
 
 export async function login(username, password) {

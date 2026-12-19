@@ -2,11 +2,26 @@ package com.feitai.crm.service;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
 
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.common.PageParams;
+import com.feitai.crm.common.PageResult;
 import com.feitai.crm.dto.ErpDtos;
 import com.feitai.crm.mapper.SalesMapper;
+import com.feitai.crm.model.sales.SalesDeliveryForReturn;
+import com.feitai.crm.model.sales.SalesDeliveryItem;
+import com.feitai.crm.model.sales.SalesDeliveryLock;
+import com.feitai.crm.model.sales.SalesDeliveryReference;
+import com.feitai.crm.model.sales.SalesDeliveryView;
+import com.feitai.crm.model.sales.SalesOrderForDelivery;
+import com.feitai.crm.model.sales.SalesOrderReference;
+import com.feitai.crm.model.sales.SalesOrderView;
+import com.feitai.crm.model.sales.SalesOutstandingItem;
+import com.feitai.crm.model.sales.SalesReturnItem;
+import com.feitai.crm.model.sales.SalesReturnLock;
+import com.feitai.crm.model.sales.SalesReturnOutstandingItem;
+import com.feitai.crm.model.sales.SalesReturnView;
+import com.feitai.crm.model.sales.SalesSummary;
 import com.feitai.crm.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,20 +38,65 @@ public class SalesService {
         this.inventoryService = inventoryService;
     }
 
-    public List<Map<String, Object>> orders() {
-        return mapper.orders();
+    public PageResult<SalesOrderView> orders(
+            String keyword,
+            Integer requestedPage,
+            Integer requestedPageSize) {
+        int page = PageParams.page(requestedPage);
+        int pageSize = PageParams.pageSize(requestedPageSize);
+        String search = searchPattern(keyword);
+        long total = mapper.countOrders(search);
+        return new PageResult<>(
+                mapper.orders(search, pageSize, PageParams.offset(page, pageSize)),
+                total,
+                page,
+                pageSize);
     }
 
-    public List<Map<String, Object>> deliveries() {
-        return mapper.deliveries();
+    public PageResult<SalesDeliveryView> deliveries(
+            String keyword,
+            Integer requestedPage,
+            Integer requestedPageSize) {
+        int page = PageParams.page(requestedPage);
+        int pageSize = PageParams.pageSize(requestedPageSize);
+        String search = searchPattern(keyword);
+        long total = mapper.countDeliveries(search);
+        return new PageResult<>(
+                mapper.deliveries(search, pageSize, PageParams.offset(page, pageSize)),
+                total,
+                page,
+                pageSize);
     }
 
-    public List<Map<String, Object>> returns() {
-        return mapper.returns();
+    public PageResult<SalesReturnView> returns(
+            String keyword,
+            Integer requestedPage,
+            Integer requestedPageSize) {
+        int page = PageParams.page(requestedPage);
+        int pageSize = PageParams.pageSize(requestedPageSize);
+        String search = searchPattern(keyword);
+        long total = mapper.countReturns(search);
+        return new PageResult<>(
+                mapper.returns(search, pageSize, PageParams.offset(page, pageSize)),
+                total,
+                page,
+                pageSize);
+    }
+
+    public List<SalesOrderReference> orderReferences(String keyword) {
+        return mapper.orderReferences(searchPattern(keyword));
+    }
+
+    public List<SalesDeliveryReference> deliveryReferences(String keyword) {
+        return mapper.deliveryReferences(searchPattern(keyword));
+    }
+
+    public SalesSummary summary() {
+        return mapper.summary();
     }
 
     @Transactional
-    public Map<String, Object> createOrder(
+    public SalesOrderView createOrder(
             ErpDtos.SalesOrderRequest request,
             CurrentUser user) {
         requireCustomer(request.customerId);
@@ -64,23 +124,20 @@ public class SalesService {
                     item.quantity.multiply(ErpSupport.decimal(item.unitPrice)),
                     item.remark);
         }
-        return row(orders(), "id", id, "销售订单保存失败");
+        return required(mapper.orderById(id), "销售订单保存失败");
     }
 
     @Transactional
-    public Map<String, Object> createDelivery(
+    public SalesDeliveryView createDelivery(
             ErpDtos.DeliveryRequest request,
             CurrentUser user) {
-        List<Map<String, Object>> orderRows = mapper.orderForDelivery(request.orderId);
-        if (orderRows.isEmpty()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "销售订单不存在");
-        }
-        Map<String, Object> order = orderRows.get(0);
-        if ("CANCELLED".equals(order.get("status")) || "CLOSED".equals(order.get("status"))) {
+        SalesOrderForDelivery order = required(
+                mapper.orderForDelivery(request.orderId), "销售订单不存在");
+        if ("CANCELLED".equals(order.getStatus()) || "CLOSED".equals(order.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "已关闭或作废的销售订单不能出库");
         }
         requireWarehouse(request.warehouseId);
-        List<Map<String, Object>> items = mapper.outstandingDeliveryItems(request.orderId);
+        List<SalesOutstandingItem> items = mapper.outstandingDeliveryItems(request.orderId);
         if (items.isEmpty()) {
             throw new ApiException(HttpStatus.CONFLICT, "销售订单已全部出库");
         }
@@ -88,39 +145,36 @@ public class SalesService {
         mapper.insertDelivery(
                 documentNo,
                 request.orderId,
-                ((Number) order.get("customerId")).longValue(),
+                order.getCustomerId(),
                 ErpSupport.dateOrToday(request.deliveryDate),
                 request.warehouseId,
                 request.remark,
                 user.userId);
         Long id = idOf(mapper.findDeliveryIdByNo(documentNo));
-        for (Map<String, Object> item : items) {
+        for (SalesOutstandingItem item : items) {
             mapper.insertDeliveryItem(
                     id,
-                    ((Number) item.get("id")).longValue(),
-                    ((Number) item.get("materialId")).longValue(),
-                    (BigDecimal) item.get("quantity"),
-                    (BigDecimal) item.get("unitPrice"));
+                    item.getId(),
+                    item.getMaterialId(),
+                    item.getQuantity(),
+                    item.getUnitPrice());
         }
-        return row(deliveries(), "id", id, "销售出库单保存失败");
+        return required(mapper.deliveryById(id), "销售出库单保存失败");
     }
 
     @Transactional
-    public Map<String, Object> postDelivery(Long deliveryId, CurrentUser user) {
-        List<Map<String, Object>> rows = mapper.lockedDelivery(deliveryId);
-        if (rows.isEmpty()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "销售出库单不存在");
-        }
-        Map<String, Object> delivery = rows.get(0);
-        if (!"DRAFT".equals(delivery.get("status"))) {
+    public SalesDeliveryView postDelivery(Long deliveryId, CurrentUser user) {
+        SalesDeliveryLock delivery = required(
+                mapper.lockedDelivery(deliveryId), "销售出库单不存在");
+        if (!"DRAFT".equals(delivery.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有草稿出库单可以过账");
         }
-        List<Map<String, Object>> items = mapper.deliveryItems(deliveryId);
-        Long warehouseId = ((Number) delivery.get("warehouseId")).longValue();
-        String deliveryNo = String.valueOf(delivery.get("deliveryNo"));
-        for (Map<String, Object> item : items) {
-            BigDecimal quantity = (BigDecimal) item.get("quantity");
-            Long materialId = ((Number) item.get("materialId")).longValue();
+        List<SalesDeliveryItem> items = mapper.deliveryItems(deliveryId);
+        Long warehouseId = delivery.getWarehouseId();
+        String deliveryNo = delivery.getDeliveryNo();
+        for (SalesDeliveryItem item : items) {
+            BigDecimal quantity = item.getQuantity();
+            Long materialId = item.getMaterialId();
             inventoryService.changeStock(
                     materialId,
                     warehouseId,
@@ -134,30 +188,27 @@ public class SalesService {
                     user.userId,
                     "销售出库");
             mapper.addDeliveredQuantity(
-                    ((Number) item.get("orderItemId")).longValue(), quantity);
+                    item.getOrderItemId(), quantity);
         }
         mapper.postDelivery(deliveryId);
-        Long orderId = ((Number) delivery.get("orderId")).longValue();
+        Long orderId = delivery.getOrderId();
         Integer outstanding = mapper.outstandingDeliveryItemCount(orderId);
         mapper.updateOrderStatus(
                 orderId, outstanding == null || outstanding == 0 ? "CLOSED" : "APPROVED");
-        return row(deliveries(), "id", deliveryId, "销售出库单不存在");
+        return required(mapper.deliveryById(deliveryId), "销售出库单不存在");
     }
 
     @Transactional
-    public Map<String, Object> createReturn(
+    public SalesReturnView createReturn(
             ErpDtos.SalesReturnRequest request,
             CurrentUser user) {
-        List<Map<String, Object>> deliveryRows = mapper.deliveryForReturn(request.deliveryId);
-        if (deliveryRows.isEmpty()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "销售出库单不存在");
-        }
-        Map<String, Object> delivery = deliveryRows.get(0);
-        if (!"POSTED".equals(delivery.get("status"))) {
+        SalesDeliveryForReturn delivery = required(
+                mapper.deliveryForReturn(request.deliveryId), "销售出库单不存在");
+        if (!"POSTED".equals(delivery.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有已过账出库单可以退货");
         }
         requireWarehouse(request.warehouseId);
-        List<Map<String, Object>> items = mapper.outstandingReturnItems(request.deliveryId);
+        List<SalesReturnOutstandingItem> items = mapper.outstandingReturnItems(request.deliveryId);
         if (items.isEmpty()) {
             throw new ApiException(HttpStatus.CONFLICT, "该出库单已全部退货");
         }
@@ -165,39 +216,36 @@ public class SalesService {
         mapper.insertReturn(
                 documentNo,
                 request.deliveryId,
-                ((Number) delivery.get("customerId")).longValue(),
+                delivery.getCustomerId(),
                 ErpSupport.dateOrToday(request.returnDate),
                 request.warehouseId,
                 request.reason,
                 user.userId);
         Long id = idOf(mapper.findReturnIdByNo(documentNo));
-        for (Map<String, Object> item : items) {
+        for (SalesReturnOutstandingItem item : items) {
             mapper.insertReturnItem(
                     id,
-                    ((Number) item.get("id")).longValue(),
-                    ((Number) item.get("materialId")).longValue(),
-                    (BigDecimal) item.get("quantity"),
-                    (BigDecimal) item.get("unitPrice"));
+                    item.getId(),
+                    item.getMaterialId(),
+                    item.getQuantity(),
+                    item.getUnitPrice());
         }
-        return row(returns(), "id", id, "销售退货单保存失败");
+        return required(mapper.returnById(id), "销售退货单保存失败");
     }
 
     @Transactional
-    public Map<String, Object> postReturn(Long returnId, CurrentUser user) {
-        List<Map<String, Object>> rows = mapper.lockedReturn(returnId);
-        if (rows.isEmpty()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "销售退货单不存在");
-        }
-        Map<String, Object> returnOrder = rows.get(0);
-        if (!"DRAFT".equals(returnOrder.get("status"))) {
+    public SalesReturnView postReturn(Long returnId, CurrentUser user) {
+        SalesReturnLock returnOrder = required(
+                mapper.lockedReturn(returnId), "销售退货单不存在");
+        if (!"DRAFT".equals(returnOrder.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有草稿退货单可以过账");
         }
-        List<Map<String, Object>> items = mapper.returnItems(returnId);
-        Long warehouseId = ((Number) returnOrder.get("warehouseId")).longValue();
-        String returnNo = String.valueOf(returnOrder.get("returnNo"));
-        for (Map<String, Object> item : items) {
-            BigDecimal quantity = (BigDecimal) item.get("quantity");
-            Long materialId = ((Number) item.get("materialId")).longValue();
+        List<SalesReturnItem> items = mapper.returnItems(returnId);
+        Long warehouseId = returnOrder.getWarehouseId();
+        String returnNo = returnOrder.getReturnNo();
+        for (SalesReturnItem item : items) {
+            BigDecimal quantity = item.getQuantity();
+            Long materialId = item.getMaterialId();
             inventoryService.changeStock(
                     materialId,
                     warehouseId,
@@ -211,10 +259,10 @@ public class SalesService {
                     user.userId,
                     "销售退货入库");
             mapper.addReturnedQuantity(
-                    ((Number) item.get("deliveryItemId")).longValue(), quantity);
+                    item.getDeliveryItemId(), quantity);
         }
         mapper.postReturn(returnId);
-        return row(returns(), "id", returnId, "销售退货单不存在");
+        return required(mapper.returnById(returnId), "销售退货单不存在");
     }
 
     private BigDecimal currentCost(Long materialId, Long warehouseId) {
@@ -247,17 +295,18 @@ public class SalesService {
         }
     }
 
-    private Map<String, Object> row(
-            List<Map<String, Object>> rows,
-            String key,
-            Long id,
-            String message) {
-        for (Map<String, Object> row : rows) {
-            if (((Number) row.get(key)).longValue() == id) {
-                return row;
-            }
+    private String searchPattern(String keyword) {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return null;
         }
-        throw new ApiException(HttpStatus.NOT_FOUND, message);
+        return "%" + keyword.trim() + "%";
+    }
+
+    private <T> T required(T row, String message) {
+        if (row == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, message);
+        }
+        return row;
     }
 
     private Long idOf(Long id) {

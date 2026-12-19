@@ -29,8 +29,7 @@
         LEFT JOIN sys_user u ON u.employee_id = e.id AND u.deleted = 0
     </sql>
 
-    <select id="listEmployees" resultType="java.util.LinkedHashMap">
-        <include refid="employeeView"/>
+    <sql id="employeeFilter">
         WHERE e.deleted = 0
         <if test="keyword != null">
             AND (e.employee_no LIKE #{keyword}
@@ -52,7 +51,22 @@
                 </trim>
             )
         </if>
+    </sql>
+
+    <select id="listEmployees" resultType="com.feitai.crm.model.employee.EmployeeView">
+        <include refid="employeeView"/>
+        <include refid="employeeFilter"/>
         ORDER BY e.employee_no
+        LIMIT #{offset}, #{pageSize}
+    </select>
+
+    <select id="countEmployees" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT e.id)
+        FROM hr_employee e
+        LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
+            AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
+        LEFT JOIN sys_user u ON u.employee_id = e.id AND u.deleted = 0
+        <include refid="employeeFilter"/>
     </select>
 
     <insert id="insertEmployee">
@@ -128,18 +142,22 @@
         WHERE employee_id = #{employeeId}
     </update>
 
-    <select id="findEmployee" resultType="java.util.LinkedHashMap">
+    <select id="findEmployee" resultType="com.feitai.crm.model.employee.EmployeeView">
         <include refid="employeeView"/>
         WHERE e.id = #{employeeId} AND e.deleted = 0
     </select>
 
-    <select id="findScopes" resultType="java.util.LinkedHashMap">
-        SELECT ur.id,
+    <select id="findScopes" resultType="com.feitai.crm.model.employee.EmployeeScopeRow">
+        SELECT DISTINCT ur.id,
                ur.data_scope_type AS dataScopeType,
                ur.grant_org_id AS grantOrgId
         FROM sys_user_role ur
         JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1
+        JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0
+        JOIN sys_permission p ON p.id = rp.permission_id
+            AND p.deleted = 0 AND p.status = 1
         WHERE ur.user_id = #{userId}
+          AND p.permission_code = #{permissionCode}
           AND ur.status = 1
           AND ur.deleted = 0
           AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
@@ -179,5 +197,40 @@
 
     <select id="countEmployee" resultType="java.lang.Integer">
         SELECT COUNT(*) FROM hr_employee WHERE id = #{employeeId} AND deleted = 0
+    </select>
+
+    <select id="findPrimaryOrgId" resultType="java.lang.Long">
+        SELECT org_id
+        FROM hr_employee_assignment
+        WHERE employee_id = #{employeeId}
+          AND primary_flag = 1
+          AND status = 1
+          AND deleted = 0
+        ORDER BY id
+        LIMIT 1
+    </select>
+
+    <select id="findEmployeeUsername" resultType="java.lang.String">
+        SELECT username
+        FROM sys_user
+        WHERE employee_id = #{employeeId} AND deleted = 0
+        ORDER BY id
+        LIMIT 1
+    </select>
+
+    <select id="findEmployeePermissionCodes" resultType="java.lang.String">
+        SELECT DISTINCT p.permission_code
+        FROM sys_user u
+        JOIN sys_user_role ur ON ur.user_id = u.id
+            AND ur.status = 1 AND ur.deleted = 0
+        JOIN sys_role r ON r.id = ur.role_id
+            AND r.deleted = 0 AND r.status = 1
+        JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0
+        JOIN sys_permission p ON p.id = rp.permission_id
+            AND p.deleted = 0 AND p.status = 1
+        WHERE u.employee_id = #{employeeId}
+          AND u.deleted = 0
+          AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
+          AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
     </select>
 </mapper>

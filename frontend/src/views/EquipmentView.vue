@@ -1,15 +1,15 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 import { can } from '../auth'
-import { money, quantity } from '../utils/erp'
+import TablePagination from '../components/TablePagination.vue'
+import { money, pageFrom, quantity } from '../utils/erp'
 
 const loading = ref(false)
 const saving = ref(false)
 const activeTab = ref('overview')
 const spareTab = ref('parts')
-const keyword = ref('')
 
 const summary = ref({})
 const references = ref({
@@ -20,16 +20,72 @@ const references = ref({
   locations: [],
   departments: [],
   suppliers: [],
+  equipmentOptions: [],
+  sparePartOptions: [],
+  attentionDevices: [],
+  openDowntimeOptions: [],
+  maintenanceOptions: [],
 })
-const devices = ref([])
-const checks = ref([])
-const downtimes = ref([])
-const maintenances = ref([])
-const spareParts = ref([])
-const spareInventory = ref([])
-const spareInbounds = ref([])
-const spareIssues = ref([])
 const checkTemplates = ref([])
+
+function pageState() {
+  return {
+    page: 1,
+    pageSize: 20,
+    total: 0,
+    keyword: '',
+    items: [],
+  }
+}
+
+const pages = reactive({
+  devices: pageState(),
+  checks: pageState(),
+  downtimes: pageState(),
+  maintenances: pageState(),
+  spareParts: pageState(),
+  spareInventory: pageState(),
+  spareInbounds: pageState(),
+  spareIssues: pageState(),
+})
+
+const devices = computed(() => pages.devices.items)
+const checks = computed(() => pages.checks.items)
+const downtimes = computed(() => pages.downtimes.items)
+const maintenances = computed(() => pages.maintenances.items)
+const spareParts = computed(() => pages.spareParts.items)
+const spareInventory = computed(() => pages.spareInventory.items)
+const spareInbounds = computed(() => pages.spareInbounds.items)
+const spareIssues = computed(() => pages.spareIssues.items)
+
+const activeListKey = computed(() => {
+  if (activeTab.value === 'devices') return 'devices'
+  if (activeTab.value === 'inspections') return 'checks'
+  if (activeTab.value === 'downtime') return 'downtimes'
+  if (activeTab.value === 'maintenance') return 'maintenances'
+  if (activeTab.value === 'spares') {
+    return {
+      parts: 'spareParts',
+      inventory: 'spareInventory',
+      inbounds: 'spareInbounds',
+      issues: 'spareIssues',
+    }[spareTab.value]
+  }
+  return null
+})
+
+const activePage = computed(() => (
+  activeListKey.value ? pages[activeListKey.value] : null
+))
+
+const activeKeyword = computed({
+  get: () => activePage.value?.keyword || '',
+  set: (value) => {
+    if (!activePage.value) return
+    activePage.value.keyword = value
+    activePage.value.page = 1
+  },
+})
 
 const deviceVisible = ref(false)
 const editingDeviceId = ref(null)
@@ -52,7 +108,9 @@ const inboundForm = reactive(defaultInboundForm())
 const issueForm = reactive(defaultIssueForm())
 
 const selectedCheckDevice = computed(
-  () => devices.value.find((row) => Number(row.id) === Number(checkForm.equipmentId)) || null,
+  () => references.value.equipmentOptions.find(
+    (row) => Number(row.id) === Number(checkForm.equipmentId),
+  ) || null,
 )
 
 const normalRate = computed(() => {
@@ -60,65 +118,6 @@ const normalRate = computed(() => {
   if (!total) return 0
   return Math.round((Number(summary.value.normalDevices || 0) / total) * 100)
 })
-
-const filteredDevices = computed(() =>
-  filterRows(devices.value, [
-    'equipmentCode',
-    'equipmentName',
-    'equipmentType',
-    'lineName',
-    'managerName',
-    'statusName',
-  ]),
-)
-const filteredChecks = computed(() =>
-  filterRows(checks.value, ['checkNo', 'equipmentCode', 'equipmentName', 'checkMonth', 'status']),
-)
-const filteredDowntimes = computed(() =>
-  filterRows(downtimes.value, [
-    'downtimeNo',
-    'equipmentCode',
-    'equipmentName',
-    'downtimeType',
-    'reason',
-    'status',
-  ]),
-)
-const filteredMaintenances = computed(() =>
-  filterRows(maintenances.value, [
-    'maintenanceNo',
-    'equipmentCode',
-    'equipmentName',
-    'maintenanceType',
-    'maintainer',
-    'status',
-  ]),
-)
-const filteredParts = computed(() =>
-  filterRows(spareParts.value, ['partCode', 'partName', 'equipmentType', 'brand', 'lowStock']),
-)
-const filteredInventory = computed(() =>
-  filterRows(spareInventory.value, [
-    'partCode',
-    'partName',
-    'warehouseName',
-    'locationCode',
-    'batchNo',
-  ]),
-)
-const filteredInbounds = computed(() =>
-  filterRows(spareInbounds.value, ['inboundNo', 'supplierName', 'sourceNo', 'status']),
-)
-const filteredIssues = computed(() =>
-  filterRows(spareIssues.value, [
-    'issueNo',
-    'equipmentCode',
-    'equipmentName',
-    'maintenanceNo',
-    'requester',
-    'status',
-  ]),
-)
 
 const statusText = {
   DRAFT: '草稿',
@@ -297,24 +296,6 @@ function resetReactive(target, source) {
   Object.assign(target, source)
 }
 
-function filterRows(rows, keys) {
-  const needle = keyword.value.trim().toLowerCase()
-  if (!needle) return rows
-  return rows.filter((row) =>
-    keys.some((key) => String(searchLabel(row, key)).toLowerCase().includes(needle)),
-  )
-}
-
-function searchLabel(row, key) {
-  const value = row[key]
-  if (key === 'status') return statusLabel(value)
-  if (key === 'downtimeType') return downtimeTypeText[value] || value
-  if (key === 'maintenanceType') return maintenanceTypeText[value] || value
-  if (key === 'spareType') return spareTypeText[value] || value
-  if (key === 'lowStock') return Number(value) ? '库存预警 偏低' : '库存正常'
-  return value
-}
-
 function statusLabel(status) {
   return statusText[status] || status || '—'
 }
@@ -354,54 +335,96 @@ function locationsFor(warehouseId) {
 }
 
 function partById(id) {
-  return spareParts.value.find((part) => Number(part.id) === Number(id))
+  return references.value.sparePartOptions.find(
+    (part) => Number(part.id) === Number(id),
+  )
 }
 
 function deviceById(id) {
-  return devices.value.find((device) => Number(device.id) === Number(id))
+  return references.value.equipmentOptions.find(
+    (device) => Number(device.id) === Number(id),
+  )
+}
+
+const tableConfigs = {
+  devices: { path: 'devices' },
+  checks: { path: 'checks' },
+  downtimes: { path: 'downtimes' },
+  maintenances: { path: 'maintenances' },
+  spareParts: { path: 'spare-parts' },
+  spareInventory: { path: 'spare-inventory' },
+  spareInbounds: { path: 'spare-inbounds' },
+  spareIssues: { path: 'spare-issues' },
+}
+
+function tableQuery(state) {
+  const params = new URLSearchParams({
+    page: String(state.page),
+    pageSize: String(state.pageSize),
+  })
+  if (state.keyword.trim()) params.set('keyword', state.keyword.trim())
+  return params.toString()
+}
+
+async function loadBaseData() {
+  const [summaryResult, referenceResult] = await Promise.all([
+    api.get('/erp/equipment/summary'),
+    api.get('/erp/equipment/references'),
+  ])
+  summary.value = summaryResult || {}
+  references.value = {
+    ...references.value,
+    ...(referenceResult || {}),
+  }
+}
+
+async function fetchTable(key) {
+  const state = pages[key]
+  const config = tableConfigs[key]
+  const result = pageFrom(
+    await api.get(`/erp/equipment/${config.path}?${tableQuery(state)}`),
+  )
+  state.items = result.items
+  state.total = result.total
+  state.page = result.page
+  state.pageSize = result.pageSize
 }
 
 async function load() {
   loading.value = true
   try {
-    const [
-      summaryResult,
-      referenceResult,
-      deviceResult,
-      checkResult,
-      downtimeResult,
-      maintenanceResult,
-      partResult,
-      inventoryResult,
-      inboundResult,
-      issueResult,
-    ] = await Promise.all([
-      api.get('/erp/equipment/summary'),
-      api.get('/erp/equipment/references'),
-      api.get('/erp/equipment/devices'),
-      api.get('/erp/equipment/checks'),
-      api.get('/erp/equipment/downtimes'),
-      api.get('/erp/equipment/maintenances'),
-      api.get('/erp/equipment/spare-parts'),
-      api.get('/erp/equipment/spare-inventory'),
-      api.get('/erp/equipment/spare-inbounds'),
-      api.get('/erp/equipment/spare-issues'),
+    const tableKey = activeListKey.value
+    await Promise.all([
+      loadBaseData(),
+      tableKey ? fetchTable(tableKey) : Promise.resolve(),
     ])
-    summary.value = summaryResult || {}
-    references.value = referenceResult || references.value
-    devices.value = deviceResult || []
-    checks.value = checkResult || []
-    downtimes.value = downtimeResult || []
-    maintenances.value = maintenanceResult || []
-    spareParts.value = partResult || []
-    spareInventory.value = inventoryResult || []
-    spareInbounds.value = inboundResult || []
-    spareIssues.value = issueResult || []
   } catch (error) {
     ElMessage.error(error.message || '设备数据加载失败')
   } finally {
     loading.value = false
   }
+}
+
+async function loadTable(key) {
+  loading.value = true
+  try {
+    await fetchTable(key)
+  } catch (error) {
+    ElMessage.error(error.message || '设备数据加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function searchCurrent() {
+  const tableKey = activeListKey.value
+  if (tableKey) await loadTable(tableKey)
+}
+
+async function changePage(key, value) {
+  pages[key].page = value.page
+  pages[key].pageSize = value.pageSize
+  await loadTable(key)
 }
 
 function openDevice(row = null) {
@@ -435,6 +458,7 @@ async function submitDevice() {
       await api.put(`/erp/equipment/devices/${editingDeviceId.value}`, deviceForm)
     } else {
       await api.post('/erp/equipment/devices', deviceForm)
+      pages.devices.page = 1
     }
     ElMessage.success('设备档案已保存')
     deviceVisible.value = false
@@ -470,6 +494,7 @@ async function submitCheck() {
   saving.value = true
   try {
     await api.post('/erp/equipment/checks', checkForm)
+    pages.checks.page = 1
     ElMessage.success('点检结果已保存，NG 项目已按配置生成停机与维修任务')
     resetReactive(checkForm, defaultCheckForm())
     await load()
@@ -493,6 +518,7 @@ async function submitDowntime() {
   saving.value = true
   try {
     await api.post('/erp/equipment/downtimes', downtimeForm)
+    pages.downtimes.page = 1
     ElMessage.success('停机记录已创建')
     downtimeVisible.value = false
     await load()
@@ -535,8 +561,8 @@ function openMaintenance() {
 }
 
 function syncMaintenanceDowntime() {
-  const open = downtimes.value.find(
-    (row) => Number(row.equipmentId) === Number(maintenanceForm.equipmentId) && row.status === 'OPEN',
+  const open = references.value.openDowntimeOptions.find(
+    (row) => Number(row.equipmentId) === Number(maintenanceForm.equipmentId),
   )
   maintenanceForm.downtimeId = open?.id || null
 }
@@ -545,6 +571,7 @@ async function submitMaintenance() {
   saving.value = true
   try {
     await api.post('/erp/equipment/maintenances', maintenanceForm)
+    pages.maintenances.page = 1
     ElMessage.success('维保工单已创建')
     maintenanceVisible.value = false
     await load()
@@ -636,6 +663,7 @@ async function submitSparePart() {
       await api.put(`/erp/equipment/spare-parts/${editingSparePartId.value}`, sparePartForm)
     } else {
       await api.post('/erp/equipment/spare-parts', sparePartForm)
+      pages.spareParts.page = 1
     }
     ElMessage.success('备件档案已保存')
     sparePartVisible.value = false
@@ -670,6 +698,7 @@ async function submitInbound() {
   saving.value = true
   try {
     await api.post('/erp/equipment/spare-inbounds', inboundForm)
+    pages.spareInbounds.page = 1
     ElMessage.success('备件入库单已保存为草稿')
     inboundVisible.value = false
     await load()
@@ -721,6 +750,7 @@ async function submitIssue() {
   saving.value = true
   try {
     await api.post('/erp/equipment/spare-issues', issueForm)
+    pages.spareIssues.page = 1
     ElMessage.success('备件领用单已保存为草稿')
     issueVisible.value = false
     await load()
@@ -770,6 +800,7 @@ async function cancelIssue(row) {
   }
 }
 
+watch([activeTab, spareTab], load)
 onMounted(load)
 </script>
 
@@ -824,10 +855,13 @@ onMounted(load)
         <div class="erp-filter-bar">
           <div class="toolbar">
             <el-input
-              v-model="keyword"
+              v-model="activeKeyword"
               clearable
               class="equipment-search"
-              placeholder="搜索设备、单号、类型、人员或状态"
+              :disabled="!activePage"
+              placeholder="输入编号、名称、类型、人员或状态后回车搜索"
+              @keyup.enter="searchCurrent"
+              @clear="searchCurrent"
             />
           </div>
           <div class="equipment-actions">
@@ -902,7 +936,7 @@ onMounted(load)
                 </div>
                 <el-tag type="warning" effect="plain">{{ summary.checkNgCountMonth || 0 }} 个本月NG项目</el-tag>
               </div>
-              <el-table :data="devices.filter((row) => row.overdue || Number(row.status) === 3).slice(0, 8)">
+              <el-table :data="references.attentionDevices">
                 <el-table-column prop="equipmentCode" label="设备编码" width="120" />
                 <el-table-column prop="equipmentName" label="设备名称" min-width="150" />
                 <el-table-column prop="lineName" label="产线" min-width="130" />
@@ -929,9 +963,9 @@ onMounted(load)
               <h3>设备台账</h3>
               <span>设备编码、产线、型号、责任人和保养周期</span>
             </div>
-            <span>{{ filteredDevices.length }} 台</span>
+            <span>{{ pages.devices.total }} 台</span>
           </div>
-          <el-table :data="filteredDevices">
+          <el-table :data="devices">
             <el-table-column prop="equipmentCode" label="设备编码" width="130">
               <template #default="{ row }"><span class="document-no">{{ row.equipmentCode }}</span></template>
             </el-table-column>
@@ -959,6 +993,12 @@ onMounted(load)
               </template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="pages.devices.page"
+            :page-size="pages.devices.pageSize"
+            :total="pages.devices.total"
+            @change="changePage('devices', $event)"
+          />
         </template>
 
         <template v-if="activeTab === 'inspections'">
@@ -973,7 +1013,7 @@ onMounted(load)
               <el-form-item label="设备" required>
                 <el-select v-model="checkForm.equipmentId" filterable @change="changeCheckDevice">
                   <el-option
-                    v-for="device in devices"
+                    v-for="device in references.equipmentOptions"
                     :key="device.id"
                     :label="`${device.equipmentCode} · ${device.equipmentName}`"
                     :value="device.id"
@@ -1030,9 +1070,9 @@ onMounted(load)
           </div>
           <div class="equipment-section-head">
             <div><h3>点检月报</h3><span>点检确认和 NG 闭环结果</span></div>
-            <span>{{ filteredChecks.length }} 条</span>
+            <span>{{ pages.checks.total }} 条</span>
           </div>
-          <el-table :data="filteredChecks">
+          <el-table :data="checks">
             <el-table-column prop="checkNo" label="点检单号" min-width="185">
               <template #default="{ row }"><span class="document-no">{{ row.checkNo }}</span></template>
             </el-table-column>
@@ -1057,14 +1097,20 @@ onMounted(load)
               <template #default="{ row }">{{ formatDateTime(row.confirmedAt) }}</template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="pages.checks.page"
+            :page-size="pages.checks.pageSize"
+            :total="pages.checks.total"
+            @change="changePage('checks', $event)"
+          />
         </template>
 
         <template v-if="activeTab === 'downtime'">
           <div class="equipment-section-head">
             <div><h3>停机记录</h3><span>持续停机保留开放状态，恢复后自动计算时长</span></div>
-            <span>{{ filteredDowntimes.length }} 条</span>
+            <span>{{ pages.downtimes.total }} 条</span>
           </div>
-          <el-table :data="filteredDowntimes">
+          <el-table :data="downtimes">
             <el-table-column prop="downtimeNo" label="停机单号" min-width="180">
               <template #default="{ row }"><span class="document-no">{{ row.downtimeNo }}</span></template>
             </el-table-column>
@@ -1098,14 +1144,20 @@ onMounted(load)
               </template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="pages.downtimes.page"
+            :page-size="pages.downtimes.pageSize"
+            :total="pages.downtimes.total"
+            @change="changePage('downtimes', $event)"
+          />
         </template>
 
         <template v-if="activeTab === 'maintenance'">
           <div class="equipment-section-head">
             <div><h3>维保工单</h3><span>点检 NG 自动生成工单，合格验收自动关闭关联停机</span></div>
-            <span>{{ filteredMaintenances.length }} 条</span>
+            <span>{{ pages.maintenances.total }} 条</span>
           </div>
-          <el-table :data="filteredMaintenances">
+          <el-table :data="maintenances">
             <el-table-column prop="maintenanceNo" label="维保单号" min-width="180">
               <template #default="{ row }"><span class="document-no">{{ row.maintenanceNo }}</span></template>
             </el-table-column>
@@ -1160,6 +1212,12 @@ onMounted(load)
               </template>
             </el-table-column>
           </el-table>
+          <TablePagination
+            :page="pages.maintenances.page"
+            :page-size="pages.maintenances.pageSize"
+            :total="pages.maintenances.total"
+            @change="changePage('maintenances', $event)"
+          />
         </template>
 
         <template v-if="activeTab === 'spares'">
@@ -1173,9 +1231,9 @@ onMounted(load)
           <template v-if="spareTab === 'parts'">
             <div class="equipment-section-head">
               <div><h3>备件档案</h3><span>每个备件映射统一物料库存，避免形成第二套库存账</span></div>
-              <span>{{ filteredParts.length }} 种</span>
+              <span>{{ pages.spareParts.total }} 种</span>
             </div>
-            <el-table :data="filteredParts">
+            <el-table :data="spareParts">
               <el-table-column prop="partCode" label="备件编码" width="135">
                 <template #default="{ row }"><span class="document-no">{{ row.partCode }}</span></template>
               </el-table-column>
@@ -1205,14 +1263,20 @@ onMounted(load)
                 </template>
               </el-table-column>
             </el-table>
+            <TablePagination
+              :page="pages.spareParts.page"
+              :page-size="pages.spareParts.pageSize"
+              :total="pages.spareParts.total"
+              @change="changePage('spareParts', $event)"
+            />
           </template>
 
           <template v-if="spareTab === 'inventory'">
             <div class="equipment-section-head">
               <div><h3>统一备件库存</h3><span>直接读取 inv_stock，与仓库管理、库存总览共用同一账</span></div>
-              <span>{{ filteredInventory.length }} 条余额</span>
+              <span>{{ pages.spareInventory.total }} 条余额</span>
             </div>
-            <el-table :data="filteredInventory">
+            <el-table :data="spareInventory">
               <el-table-column prop="partCode" label="备件编码" width="135" />
               <el-table-column prop="partName" label="备件名称" min-width="160" />
               <el-table-column prop="warehouseName" label="仓库" min-width="130" />
@@ -1238,14 +1302,20 @@ onMounted(load)
                 </template>
               </el-table-column>
             </el-table>
+            <TablePagination
+              :page="pages.spareInventory.page"
+              :page-size="pages.spareInventory.pageSize"
+              :total="pages.spareInventory.total"
+              @change="changePage('spareInventory', $event)"
+            />
           </template>
 
           <template v-if="spareTab === 'inbounds'">
             <div class="equipment-section-head">
               <div><h3>备件入库</h3><span>草稿保存后过账，过账时写入统一库存与流水</span></div>
-              <span>{{ filteredInbounds.length }} 条</span>
+              <span>{{ pages.spareInbounds.total }} 条</span>
             </div>
-            <el-table :data="filteredInbounds">
+            <el-table :data="spareInbounds">
               <el-table-column prop="inboundNo" label="入库单号" min-width="180">
                 <template #default="{ row }"><span class="document-no">{{ row.inboundNo }}</span></template>
               </el-table-column>
@@ -1270,14 +1340,20 @@ onMounted(load)
                 </template>
               </el-table-column>
             </el-table>
+            <TablePagination
+              :page="pages.spareInbounds.page"
+              :page-size="pages.spareInbounds.pageSize"
+              :total="pages.spareInbounds.total"
+              @change="changePage('spareInbounds', $event)"
+            />
           </template>
 
           <template v-if="spareTab === 'issues'">
             <div class="equipment-section-head">
               <div><h3>备件领用</h3><span>按 FIFO 从统一库存扣减，并归集到关联设备维保成本</span></div>
-              <span>{{ filteredIssues.length }} 条</span>
+              <span>{{ pages.spareIssues.total }} 条</span>
             </div>
-            <el-table :data="filteredIssues">
+            <el-table :data="spareIssues">
               <el-table-column prop="issueNo" label="领用单号" min-width="180">
                 <template #default="{ row }"><span class="document-no">{{ row.issueNo }}</span></template>
               </el-table-column>
@@ -1306,6 +1382,12 @@ onMounted(load)
                 </template>
               </el-table-column>
             </el-table>
+            <TablePagination
+              :page="pages.spareIssues.page"
+              :page-size="pages.spareIssues.pageSize"
+              :total="pages.spareIssues.total"
+              @change="changePage('spareIssues', $event)"
+            />
           </template>
         </template>
       </div>
@@ -1363,7 +1445,7 @@ onMounted(load)
         <el-form-item label="设备" required>
           <el-select v-model="downtimeForm.equipmentId" filterable @change="syncDowntimeLine">
             <el-option
-              v-for="device in devices"
+              v-for="device in references.equipmentOptions"
               :key="device.id"
               :label="`${device.equipmentCode} · ${device.equipmentName}`"
               :value="device.id"
@@ -1399,7 +1481,7 @@ onMounted(load)
         <el-form-item label="设备" required>
           <el-select v-model="maintenanceForm.equipmentId" filterable @change="syncMaintenanceDowntime">
             <el-option
-              v-for="device in devices"
+              v-for="device in references.equipmentOptions"
               :key="device.id"
               :label="`${device.equipmentCode} · ${device.equipmentName}`"
               :value="device.id"
@@ -1414,8 +1496,9 @@ onMounted(load)
         <el-form-item label="关联停机单">
           <el-select v-model="maintenanceForm.downtimeId" clearable>
             <el-option
-              v-for="item in downtimes.filter((row) => row.status === 'OPEN'
-                && Number(row.equipmentId) === Number(maintenanceForm.equipmentId))"
+              v-for="item in references.openDowntimeOptions.filter(
+                (row) => Number(row.equipmentId) === Number(maintenanceForm.equipmentId),
+              )"
               :key="item.id"
               :label="`${item.downtimeNo} · ${downtimeTypeText[item.downtimeType]}`"
               :value="item.id"
@@ -1536,7 +1619,7 @@ onMounted(load)
           <template #default="{ row }">
             <el-select v-model="row.sparePartId" filterable @change="syncInboundPart(row)">
               <el-option
-                v-for="part in spareParts.filter((item) => Number(item.status) === 1)"
+                v-for="part in references.sparePartOptions"
                 :key="part.id"
                 :label="`${part.partCode} · ${part.partName}`"
                 :value="part.id"
@@ -1584,7 +1667,7 @@ onMounted(load)
         <el-form-item label="设备" required>
           <el-select v-model="issueForm.equipmentId" filterable>
             <el-option
-              v-for="device in devices"
+              v-for="device in references.equipmentOptions"
               :key="device.id"
               :label="`${device.equipmentCode} · ${device.equipmentName}`"
               :value="device.id"
@@ -1594,7 +1677,9 @@ onMounted(load)
         <el-form-item label="关联维保单">
           <el-select v-model="issueForm.maintenanceId" clearable>
             <el-option
-              v-for="item in maintenances.filter((row) => Number(row.equipmentId) === Number(issueForm.equipmentId))"
+              v-for="item in references.maintenanceOptions.filter(
+                (row) => Number(row.equipmentId) === Number(issueForm.equipmentId),
+              )"
               :key="item.id"
               :label="`${item.maintenanceNo} · ${maintenanceTypeText[item.maintenanceType]}`"
               :value="item.id"
@@ -1621,7 +1706,7 @@ onMounted(load)
           <template #default="{ row }">
             <el-select v-model="row.sparePartId" filterable>
               <el-option
-                v-for="part in spareParts.filter((item) => Number(item.status) === 1)"
+                v-for="part in references.sparePartOptions"
                 :key="part.id"
                 :label="`${part.partCode} · ${part.partName} · 库存 ${quantity(part.totalStock)}`"
                 :value="part.id"

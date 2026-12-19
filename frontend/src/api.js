@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'feitai_token'
+let unauthorizedHandler = null
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY)
@@ -10,6 +11,10 @@ export function setToken(token) {
 
 export function clearToken() {
   localStorage.removeItem(TOKEN_KEY)
+}
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler
 }
 
 export async function request(path, options = {}) {
@@ -28,10 +33,18 @@ export async function request(path, options = {}) {
     headers,
   })
   const text = await response.text()
-  const data = text ? JSON.parse(text) : null
+  let data = null
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = { message: text }
+    }
+  }
 
   if (response.status === 401) {
     clearToken()
+    unauthorizedHandler?.()
     if (window.location.pathname !== '/login') {
       window.location.assign('/login')
     }
@@ -39,6 +52,11 @@ export async function request(path, options = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === 403 && data?.code === 'PASSWORD_CHANGE_REQUIRED') {
+      if (window.location.pathname !== '/change-password') {
+        window.location.assign('/change-password')
+      }
+    }
     throw new Error(data?.message || `请求失败（${response.status}）`)
   }
   return data
