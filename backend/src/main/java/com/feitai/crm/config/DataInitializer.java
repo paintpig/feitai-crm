@@ -32,6 +32,7 @@ public class DataInitializer implements ApplicationRunner {
         ensureOrganization("SALES", "销售部", "DEPARTMENT", companyId);
         ensureOrganization("QA", "质量部", "DEPARTMENT", companyId);
         ensureOrganization("WH", "仓储部", "DEPARTMENT", companyId);
+        ensureOrganization("EQ", "设备动力部", "DEPARTMENT", companyId);
 
         ensurePosition("ADMIN", "系统管理员", "P1");
         ensurePosition("HR", "人事专员", "P2");
@@ -66,6 +67,14 @@ public class DataInitializer implements ApplicationRunner {
         ensureChildPermission(permissionId("production:view"), "production:edit", "维护生产业务", "ACTION", null, 131);
         ensurePermission("sales:view", "销售管理", "MENU", "/sales", 140);
         ensureChildPermission(permissionId("sales:view"), "sales:edit", "维护销售业务", "ACTION", null, 141);
+        ensurePermission("equipment:view", "设备管理", "MENU", "/equipment", 150);
+        ensureChildPermission(
+                permissionId("equipment:view"),
+                "equipment:edit",
+                "维护设备业务",
+                "ACTION",
+                null,
+                151);
 
         jdbc.update(
                 "UPDATE sys_role_permission SET deleted = 1 WHERE permission_id IN " +
@@ -295,6 +304,7 @@ public class DataInitializer implements ApplicationRunner {
                 "SELECT id FROM erp_warehouse WHERE warehouse_code = 'WH-FT-001' AND deleted = 0");
         ensureLocation(warehouseId, "A-01-01", "原料库位 A-01-01");
         ensureOpeningStock(adminUserId, warehouseId);
+        ensureEquipmentSampleData(adminUserId, warehouseId);
     }
 
     private void ensureCategory(String code, String name, int level) {
@@ -491,6 +501,217 @@ public class DataInitializer implements ApplicationRunner {
                     cost,
                     adminUserId);
         }
+    }
+
+    private void ensureEquipmentSampleData(long adminUserId, long warehouseId) {
+        long productionOrgId = idOf(
+                "SELECT id FROM sys_org_unit WHERE org_code = 'PROD' AND deleted = 0");
+        long workshopId = ensureWorkshop("WS-01", "电容器制造一车间", productionOrgId);
+        long windingLineId = ensureProductionLine("L-DJ-01", "钉卷生产线", workshopId);
+        long soakingLineId = ensureProductionLine("L-HJ-01", "含浸生产线", workshopId);
+        long agingLineId = ensureProductionLine("L-LH-01", "老化分选线", workshopId);
+
+        ensureEquipment(
+                "EQ-DJ-01",
+                "全自动钉卷机",
+                "钉卷机",
+                "DJ-300",
+                workshopId,
+                windingLineId,
+                30,
+                "王机修");
+        ensureEquipment(
+                "EQ-HJ-01",
+                "真空含浸机",
+                "含浸机",
+                "HQ-50",
+                workshopId,
+                soakingLineId,
+                45,
+                "王机修");
+        ensureEquipment(
+                "EQ-LH-01",
+                "老化烘箱",
+                "老化柜",
+                "LH-200",
+                workshopId,
+                agingLineId,
+                60,
+                "李机修");
+
+        long locationId = idOf(
+                "SELECT id FROM erp_location WHERE warehouse_id = ? AND location_code = 'A-01-01'",
+                warehouseId);
+        ensureSparePart(
+                adminUserId,
+                warehouseId,
+                locationId,
+                "SP-DJ-001",
+                "钉卷机卷针",
+                "钉卷机",
+                "DJ-300 专用",
+                "PCS",
+                new BigDecimal("120.00"),
+                new BigDecimal("5"),
+                new BigDecimal("12"));
+        ensureSparePart(
+                adminUserId,
+                warehouseId,
+                locationId,
+                "SP-HJ-001",
+                "含浸缸密封圈",
+                "含浸机",
+                "耐电解液密封圈",
+                "PCS",
+                new BigDecimal("85.00"),
+                new BigDecimal("4"),
+                new BigDecimal("8"));
+        ensureSparePart(
+                adminUserId,
+                warehouseId,
+                locationId,
+                "SP-LH-001",
+                "老化柜温度传感器",
+                "老化柜",
+                "PT100 高温型",
+                "PCS",
+                new BigDecimal("180.00"),
+                new BigDecimal("2"),
+                new BigDecimal("4"));
+    }
+
+    private long ensureWorkshop(String code, String name, long orgId) {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT id FROM erp_workshop WHERE workshop_code = ?",
+                Long.class,
+                code);
+        if (!ids.isEmpty()) {
+            return ids.get(0);
+        }
+        jdbc.update(
+                "INSERT INTO erp_workshop (workshop_code, workshop_name, org_id, status) " +
+                        "VALUES (?, ?, ?, 1)",
+                code,
+                name,
+                orgId);
+        return idOf("SELECT id FROM erp_workshop WHERE workshop_code = ?", code);
+    }
+
+    private long ensureProductionLine(String code, String name, long workshopId) {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT id FROM erp_production_line WHERE line_code = ?",
+                Long.class,
+                code);
+        if (!ids.isEmpty()) {
+            return ids.get(0);
+        }
+        jdbc.update(
+                "INSERT INTO erp_production_line (line_code, line_name, workshop_id, status) " +
+                        "VALUES (?, ?, ?, 1)",
+                code,
+                name,
+                workshopId);
+        return idOf("SELECT id FROM erp_production_line WHERE line_code = ?", code);
+    }
+
+    private void ensureEquipment(
+            String code,
+            String name,
+            String type,
+            String specification,
+            long workshopId,
+            long lineId,
+            int cycleDays,
+            String manager) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM erp_equipment WHERE equipment_code = ?",
+                Integer.class,
+                code);
+        if (count != null && count > 0) {
+            return;
+        }
+        jdbc.update(
+                "INSERT INTO erp_equipment " +
+                        "(equipment_code, equipment_name, equipment_type, specification, " +
+                        "maintenance_cycle_days, last_maintenance_date, manager_name, workshop_id, line_id, status) " +
+                        "VALUES (?, ?, ?, ?, ?, DATE_SUB(CURRENT_DATE, INTERVAL 10 DAY), ?, ?, ?, 1)",
+                code,
+                name,
+                type,
+                specification,
+                cycleDays,
+                manager,
+                workshopId,
+                lineId);
+    }
+
+    private void ensureSparePart(
+            long adminUserId,
+            long warehouseId,
+            long locationId,
+            String code,
+            String name,
+            String equipmentType,
+            String specification,
+            String unit,
+            BigDecimal cost,
+            BigDecimal safetyStock,
+            BigDecimal openingQuantity) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM eq_spare_part WHERE part_code = ? AND deleted = 0",
+                Integer.class,
+                code);
+        if (count != null && count > 0) {
+            return;
+        }
+        Long categoryId = jdbc.queryForObject(
+                "SELECT id FROM erp_material_category WHERE category_code = 'SPARE_PARTS'",
+                Long.class);
+        jdbc.update(
+                "INSERT INTO erp_material " +
+                        "(material_code, material_name, specification, category_id, material_type, " +
+                        "unit_code, standard_cost, sale_price, safety_stock, status) " +
+                        "VALUES (?, ?, ?, ?, 'AUXILIARY', ?, ?, 0, ?, 1)",
+                code,
+                name,
+                specification,
+                categoryId,
+                unit,
+                cost,
+                safetyStock);
+        long materialId = idOf(
+                "SELECT id FROM erp_material WHERE material_code = ? AND deleted = 0",
+                code);
+        jdbc.update(
+                "INSERT INTO eq_spare_part " +
+                        "(part_code, part_name, material_id, spare_type, equipment_type, status) " +
+                        "VALUES (?, ?, ?, 'MECHANICAL', ?, 1)",
+                code,
+                name,
+                materialId,
+                equipmentType);
+        jdbc.update(
+                "INSERT INTO inv_stock " +
+                        "(material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity, " +
+                        "unit_cost, received_at) VALUES (?, ?, ?, 'SPARE', ?, 0, ?, CURRENT_TIMESTAMP(3))",
+                materialId,
+                warehouseId,
+                locationId,
+                openingQuantity,
+                cost);
+        jdbc.update(
+                "INSERT INTO inv_stock_log " +
+                        "(biz_type, biz_no, biz_id, material_id, warehouse_id, location_id, batch_no, " +
+                        "quantity_change, balance_after, unit_cost, remark, created_by) " +
+                        "VALUES ('SPARE_OPENING', 'SPARE-OPENING-20261219', 0, ?, ?, ?, 'SPARE', ?, ?, ?, " +
+                        "'设备备件期初库存', ?)",
+                materialId,
+                warehouseId,
+                locationId,
+                openingQuantity,
+                openingQuantity,
+                cost,
+                adminUserId);
     }
 
     private long idOf(String sql) {

@@ -87,6 +87,12 @@ const routes = [
         meta: { title: '生产管理', permission: 'production:view' },
       },
       {
+        path: 'equipment',
+        name: 'equipment',
+        component: () => import('./views/EquipmentView.vue'),
+        meta: { title: '设备管理', permission: 'equipment:view' },
+      },
+      {
         path: 'sales',
         name: 'sales',
         component: () => import('./views/SalesView.vue'),

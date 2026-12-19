@@ -991,6 +991,7 @@ code,
 }
 
 .el-dialog {
+  max-width: calc(100vw - 32px);
   border-radius: 20px;
 }
 

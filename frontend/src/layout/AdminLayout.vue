@@ -13,6 +13,7 @@ const navItems = [
   { path: '/warehouse', label: '仓库管理', mark: '仓', permission: 'warehouse:view' },
   { path: '/purchase', label: '采购管理', mark: '采', permission: 'purchase:view' },
   { path: '/production', label: '生产管理', mark: '产', permission: 'production:view' },
+  { path: '/equipment', label: '设备管理', mark: '设', permission: 'equipment:view' },
   { path: '/sales', label: '销售管理', mark: '销', permission: 'sales:view' },
   {
     key: 'personnel-access',

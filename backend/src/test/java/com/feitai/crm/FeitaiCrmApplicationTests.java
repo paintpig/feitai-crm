@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -772,6 +773,354 @@ class FeitaiCrmApplicationTests {
     @WithMockUser(authorities = "inventory:view")
     void warehousePermissionIsRequired() throws Exception {
         mockMvc.perform(get("/api/erp/warehouse/summary"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void completeEquipmentManagementFlow() throws Exception {
+        String adminToken = login("admin", "Admin@123456");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+
+        mockMvc.perform(get("/api/erp/equipment/summary")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalDevices").isNumber())
+                .andExpect(jsonPath("$.openDowntime").isNumber());
+
+        JsonNode devices = read(mockMvc.perform(get("/api/erp/equipment/devices")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        JsonNode equipment = findNodeByField(devices, "equipmentCode", "EQ-DJ-01");
+        long equipmentId = equipment.get("id").asLong();
+
+        JsonNode templates = read(mockMvc.perform(get("/api/erp/equipment/check-templates")
+                        .queryParam("equipmentId", String.valueOf(equipmentId))
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").isNumber())
+                .andReturn());
+        long templateId = templates.get(0).get("id").asLong();
+
+        JsonNode check = read(mockMvc.perform(post("/api/erp/equipment/checks")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "equipmentId", equipmentId,
+                                "checkDate", LocalDate.now().toString(),
+                                "checker", "自动化点检员",
+                                "autoCreateOrder", true,
+                                "remark", "设备模块自动化测试",
+                                "items", Arrays.asList(map(
+                                        "templateId", templateId,
+                                        "result", "NG",
+                                        "abnormalDescription", "测试发现异常"))))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.ngCount").value(1))
+                .andReturn());
+        assertEquals(1, check.get("ngCount").asInt());
+        assertTrue(!check.path("confirmedAt").isNull());
+        mockMvc.perform(post("/api/erp/equipment/checks")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "equipmentId", equipmentId,
+                                "checkDate", LocalDate.now().toString(),
+                                "checker", "自动化点检员",
+                                "autoCreateOrder", true,
+                                "items", Arrays.asList(map(
+                                        "templateId", templateId,
+                                        "result", "OK"))))))
+                .andExpect(status().isConflict());
+
+        Long downtimeId = jdbc.queryForObject(
+                "SELECT id FROM eq_downtime WHERE equipment_id = ? AND status = 'OPEN'",
+                Long.class,
+                equipmentId);
+        Long maintenanceId = jdbc.queryForObject(
+                "SELECT id FROM eq_maintenance WHERE equipment_id = ? AND status = 'PENDING'",
+                Long.class,
+                equipmentId);
+        assertEquals(3, jdbc.queryForObject(
+                "SELECT status FROM erp_equipment WHERE id = ?",
+                Integer.class,
+                equipmentId));
+        mockMvc.perform(post("/api/erp/equipment/maintenances/" + maintenanceId + "/start")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+        assertEquals(3, jdbc.queryForObject(
+                "SELECT status FROM erp_equipment WHERE id = ?",
+                Integer.class,
+                equipmentId));
+        mockMvc.perform(put("/api/erp/equipment/devices/" + equipmentId)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "equipmentCode", equipment.path("equipmentCode").asText(),
+                                "equipmentName", equipment.path("equipmentName").asText(),
+                                "equipmentType", equipment.path("equipmentType").asText(),
+                                "specification", equipment.path("specification").asText(),
+                                "manufacturer", equipment.path("manufacturer").isNull()
+                                        ? null : equipment.path("manufacturer").asText(),
+                                "purchaseDate", equipment.path("purchaseDate").isNull()
+                                        ? null : equipment.path("purchaseDate").asText(),
+                                "maintenanceCycleDays", equipment.path("maintenanceCycleDays").asInt(30),
+                                "managerName", equipment.path("managerName").isNull()
+                                        ? null : equipment.path("managerName").asText(),
+                                "workshopId", equipment.path("workshopId").asLong(),
+                                "lineId", equipment.path("lineId").asLong(),
+                                "status", 1,
+                                "remark", equipment.path("remark").isNull()
+                                        ? null : equipment.path("remark").asText()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(3));
+
+        mockMvc.perform(post("/api/erp/equipment/maintenances/" + maintenanceId + "/complete")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "checker", "自动化验收员",
+                                "result", "PASS",
+                                "costAmount", 0,
+                                "content", "异常已排除"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+        assertEquals("CLOSED", jdbc.queryForObject(
+                "SELECT status FROM eq_downtime WHERE id = ?",
+                String.class,
+                downtimeId));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT status FROM erp_equipment WHERE id = ?",
+                Integer.class,
+                equipmentId));
+        mockMvc.perform(post("/api/erp/equipment/maintenances")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "equipmentId", equipmentId,
+                                "downtimeId", downtimeId,
+                                "maintenanceType", "FAULT",
+                                "content", "已关闭停机不能再建维保"))))
+                .andExpect(status().isConflict());
+
+        JsonNode parts = read(mockMvc.perform(get("/api/erp/equipment/spare-parts")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        JsonNode part = findNodeByField(parts, "partCode", "SP-DJ-001");
+        long sparePartId = part.get("id").asLong();
+        long materialId = part.get("materialId").asLong();
+        JsonNode references = read(mockMvc.perform(get("/api/erp/equipment/references")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        long warehouseId = findIdByField(references.get("warehouses"), "warehouseCode", "WH-FT-001");
+        BigDecimal beforeInbound = inventoryQuantity(adminToken, materialId, warehouseId);
+
+        JsonNode inbound = read(mockMvc.perform(post("/api/erp/equipment/spare-inbounds")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "inboundDate", LocalDate.now().toString(),
+                                "sourceType", "MANUAL",
+                                "sourceNo", "TEST-" + suffix,
+                                "remark", "设备备件自动化入库",
+                                "items", Arrays.asList(map(
+                                        "sparePartId", sparePartId,
+                                        "warehouseId", warehouseId,
+                                        "locationId", 0,
+                                        "quantity", 3,
+                                        "unitCost", 125))))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andReturn());
+        long inboundId = inbound.get("id").asLong();
+        mockMvc.perform(post("/api/erp/equipment/spare-inbounds/" + inboundId + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"));
+        assertEquals(
+                0,
+                beforeInbound.add(new BigDecimal("3"))
+                        .compareTo(inventoryQuantity(adminToken, materialId, warehouseId)));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inv_stock_log WHERE biz_type = 'SPARE_IN' AND biz_id = ?",
+                Integer.class,
+                inboundId));
+
+        JsonNode issue = read(mockMvc.perform(post("/api/erp/equipment/spare-issues")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "equipmentId", equipmentId,
+                                "maintenanceId", maintenanceId,
+                                "issueDate", LocalDate.now().toString(),
+                                "requester", "自动化领用人",
+                                "remark", "设备备件自动化领用",
+                                "items", Arrays.asList(map(
+                                        "sparePartId", sparePartId,
+                                        "warehouseId", warehouseId,
+                                        "quantity", 2))))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andReturn());
+        long issueId = issue.get("id").asLong();
+        String issueNo = issue.get("issueNo").asText();
+        BigDecimal costBeforeIssue = jdbc.queryForObject(
+                "SELECT cost_amount FROM eq_maintenance WHERE id = ?",
+                BigDecimal.class,
+                maintenanceId);
+        mockMvc.perform(post("/api/erp/equipment/spare-issues/" + issueId + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"));
+        assertEquals(
+                0,
+                beforeInbound.add(BigDecimal.ONE)
+                        .compareTo(inventoryQuantity(adminToken, materialId, warehouseId)));
+        assertTrue(jdbc.queryForObject(
+                "SELECT cost_amount FROM eq_maintenance WHERE id = ?",
+                BigDecimal.class,
+                maintenanceId).compareTo(costBeforeIssue) > 0);
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inv_stock_log WHERE biz_type = 'SPARE_OUT' AND biz_no = ?",
+                Integer.class,
+                issueNo));
+
+        mockMvc.perform(post("/api/erp/equipment/spare-issues/" + issueId + "/reverse")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REVERSED"));
+        assertEquals(
+                0,
+                beforeInbound.add(new BigDecimal("3"))
+                        .compareTo(inventoryQuantity(adminToken, materialId, warehouseId)));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inv_stock_log WHERE biz_type = 'SPARE_RETURN' AND biz_id = ?",
+                Integer.class,
+                issueId));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inv_stock_log WHERE biz_type = 'SPARE_RETURN' " +
+                        "AND biz_id = ? AND batch_no = 'SPARE_RETURN'",
+                Integer.class,
+                issueId));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void spareIssueInsufficientStockKeepsDraftAndStock() throws Exception {
+        String adminToken = login("admin", "Admin@123456");
+        JsonNode devices = read(mockMvc.perform(get("/api/erp/equipment/devices")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        long equipmentId = findIdByField(devices, "equipmentCode", "EQ-DJ-01");
+        JsonNode parts = read(mockMvc.perform(get("/api/erp/equipment/spare-parts")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        JsonNode part = findNodeByField(parts, "partCode", "SP-DJ-001");
+        long sparePartId = part.get("id").asLong();
+        long materialId = part.get("materialId").asLong();
+        JsonNode references = read(mockMvc.perform(get("/api/erp/equipment/references")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        long warehouseId = findIdByField(references.get("warehouses"), "warehouseCode", "WH-FT-001");
+        BigDecimal beforeIssue = inventoryQuantity(adminToken, materialId, warehouseId);
+        Long issueId = null;
+
+        try {
+            JsonNode issue = read(mockMvc.perform(post("/api/erp/equipment/spare-issues")
+                            .header("Authorization", bearer(adminToken))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(map(
+                                    "equipmentId", equipmentId,
+                                    "issueDate", LocalDate.now().toString(),
+                                    "requester", "库存回滚测试",
+                                    "items", Arrays.asList(map(
+                                            "sparePartId", sparePartId,
+                                            "warehouseId", warehouseId,
+                                            "quantity", 999999999))))))
+                    .andExpect(status().isCreated())
+                    .andReturn());
+            issueId = issue.get("id").asLong();
+            mockMvc.perform(post("/api/erp/equipment/spare-issues/" + issueId + "/post")
+                            .header("Authorization", bearer(adminToken)))
+                    .andExpect(status().isConflict());
+
+            assertEquals("DRAFT", jdbc.queryForObject(
+                    "SELECT status FROM eq_spare_issue WHERE id = ?",
+                    String.class,
+                    issueId));
+            assertEquals(
+                    0,
+                    beforeIssue.compareTo(inventoryQuantity(adminToken, materialId, warehouseId)));
+            assertEquals(0, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM inv_stock_log WHERE biz_type = 'SPARE_OUT' AND biz_id = ?",
+                    Integer.class,
+                    issueId));
+        } finally {
+            if (issueId != null) {
+                jdbc.update("DELETE FROM eq_spare_issue_item WHERE issue_id = ?", issueId);
+                jdbc.update("DELETE FROM eq_spare_issue WHERE id = ?", issueId);
+            }
+        }
+    }
+
+    @Test
+    void disabledSpareMaterialCannotBePostedFromDraftInbound() throws Exception {
+        String adminToken = login("admin", "Admin@123456");
+        JsonNode parts = read(mockMvc.perform(get("/api/erp/equipment/spare-parts")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        JsonNode part = findNodeByField(parts, "partCode", "SP-DJ-001");
+        long sparePartId = part.get("id").asLong();
+        long materialId = part.get("materialId").asLong();
+        JsonNode references = read(mockMvc.perform(get("/api/erp/equipment/references")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        long warehouseId = findIdByField(references.get("warehouses"), "warehouseCode", "WH-FT-001");
+
+        JsonNode inbound = read(mockMvc.perform(post("/api/erp/equipment/spare-inbounds")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "sourceType", "MANUAL",
+                                "remark", "停用物料过账校验",
+                                "items", Arrays.asList(map(
+                                        "sparePartId", sparePartId,
+                                        "warehouseId", warehouseId,
+                                        "locationId", 0,
+                                        "quantity", 1,
+                                        "unitCost", 10))))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        long inboundId = inbound.get("id").asLong();
+        jdbc.update(
+                "UPDATE erp_material SET deleted = 1, status = 0 WHERE id = ?",
+                materialId);
+
+        mockMvc.perform(post("/api/erp/equipment/spare-inbounds/" + inboundId + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isBadRequest());
+        assertEquals("DRAFT", jdbc.queryForObject(
+                "SELECT status FROM eq_spare_inbound WHERE id = ?",
+                String.class,
+                inboundId));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inv_stock_log WHERE biz_type = 'SPARE_IN' AND biz_id = ?",
+                Integer.class,
+                inboundId));
+    }
+
+    @Test
+    @WithMockUser(authorities = "inventory:view")
+    void equipmentPermissionIsRequired() throws Exception {
+        mockMvc.perform(get("/api/erp/equipment/summary"))
                 .andExpect(status().isForbidden());
     }
 
