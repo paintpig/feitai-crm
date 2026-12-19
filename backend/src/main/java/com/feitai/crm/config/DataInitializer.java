@@ -90,6 +90,12 @@ public class DataInitializer implements ApplicationRunner {
                 "ACTION",
                 null,
                 151);
+        ensurePermission("quality:view", "质检管理", "MENU", "/quality", 160);
+        long qualityViewId = permissionId("quality:view");
+        ensureChildPermission(
+                qualityViewId, "quality:edit", "维护质检业务", "ACTION", null, 161);
+        ensureChildPermission(
+                qualityViewId, "quality:approve", "审核放行质检单据", "ACTION", null, 162);
 
         initializerMapper.disableLegacyCatalogGrants();
         initializerMapper.disableLegacyCatalog();

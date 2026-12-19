@@ -28,6 +28,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -49,14 +50,19 @@ class FeitaiCrmApplicationTests {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     @Value("${app.bootstrap.admin-password}")
     private String bootstrapAdminPassword;
 
     @BeforeEach
     void prepareAdminForBusinessTests() {
         jdbc.update(
-                "UPDATE sys_user SET must_change_password = 0, failed_login_count = 0, " +
-                        "locked_until = NULL WHERE username = 'admin'");
+                "UPDATE sys_user SET password_hash = ?, must_change_password = 0, " +
+                        "failed_login_count = 0, " +
+                        "locked_until = NULL WHERE username = 'admin'",
+                passwordEncoder.encode(bootstrapAdminPassword));
     }
 
     @AfterEach

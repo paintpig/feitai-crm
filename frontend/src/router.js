@@ -98,6 +98,12 @@ const routes = [
         meta: { title: '设备管理', permission: 'equipment:view' },
       },
       {
+        path: 'quality',
+        name: 'quality',
+        component: () => import('./views/QualityView.vue'),
+        meta: { title: '质检管理', permission: 'quality:view' },
+      },
+      {
         path: 'sales',
         name: 'sales',
         component: () => import('./views/SalesView.vue'),

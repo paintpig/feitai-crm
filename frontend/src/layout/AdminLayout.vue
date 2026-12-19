@@ -9,11 +9,19 @@ const router = useRouter()
 const navItems = [
   { path: '/dashboard', label: '工作台', mark: '台', permission: 'dashboard:view' },
   { path: '/master-data', label: '基础资料', mark: '资', permission: 'master:view' },
-  { path: '/inventory', label: '库存中心', mark: '库', permission: 'inventory:view' },
-  { path: '/warehouse', label: '仓库管理', mark: '仓', permission: 'warehouse:view' },
+  {
+    key: 'inventory-management',
+    label: '库存管理',
+    mark: '库',
+    children: [
+      { path: '/inventory', label: '库存中心', mark: '存', permission: 'inventory:view' },
+      { path: '/warehouse', label: '仓库作业', mark: '作', permission: 'warehouse:view' },
+    ],
+  },
   { path: '/purchase', label: '采购管理', mark: '采', permission: 'purchase:view' },
   { path: '/production', label: '生产管理', mark: '产', permission: 'production:view' },
   { path: '/equipment', label: '设备管理', mark: '设', permission: 'equipment:view' },
+  { path: '/quality', label: '质检管理', mark: '质', permission: 'quality:view' },
   { path: '/sales', label: '销售管理', mark: '销', permission: 'sales:view' },
   {
     key: 'personnel-access',
@@ -31,6 +39,7 @@ const navItems = [
 ]
 
 const expandedGroups = reactive({
+  'inventory-management': true,
   'personnel-access': true,
 })
 

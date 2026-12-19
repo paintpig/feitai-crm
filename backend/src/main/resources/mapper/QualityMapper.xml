@@ -1,0 +1,912 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.QualityMapper">
+
+    <sql id="inspectionUnion">
+        SELECT m.iqc_id AS id, 'IQC' AS stage, m.iqc_no AS inspectionNo,
+               m.arrival_date AS inspectionDate,
+               COALESCE(m.receipt_no, m.po_no) AS sourceNo,
+               m.supplier_name AS partnerName,
+               CONCAT(COALESCE(m.material_code, ''), ' ', COALESCE(m.material_name, ''))
+                   AS materialProduct,
+               m.material_batch AS batchNo, m.arrival_qty AS batchQty,
+               m.sample_qty AS sampleQty, m.inspector_code AS inspectorCode,
+               m.conclusion, m.order_status AS status, m.release_flag AS releaseFlag,
+               COALESCE(s.item_count, 0) AS itemCount,
+               COALESCE(s.judged_count, 0) AS judgedCount,
+               COALESCE(s.ng_count, 0) AS ngCount, m.created_at AS createdAt
+        FROM qc_iqc_main m
+        LEFT JOIN (
+            SELECT iqc_id main_id, COUNT(*) item_count,
+                   SUM(CASE WHEN judge_result IS NOT NULL THEN 1 ELSE 0 END) judged_count,
+                   SUM(CASE WHEN judge_result = 'NG' THEN 1 ELSE 0 END) ng_count
+            FROM qc_iqc_item WHERE is_deleted = 0 GROUP BY iqc_id
+        ) s ON s.main_id = m.iqc_id
+        WHERE m.is_deleted = 0
+        UNION ALL
+        SELECT m.ipqc_id, 'IPQC', m.ipqc_no, m.patrol_date, m.work_main_no,
+               '生产部', m.product_model, NULL, m.batch_qty, m.sample_qty,
+               m.inspector_code, m.conclusion, m.order_status, 0,
+               COALESCE(s.item_count, 0), COALESCE(s.judged_count, 0),
+               COALESCE(s.ng_count, 0), m.created_at
+        FROM qc_ipqc_main m
+        LEFT JOIN (
+            SELECT ipqc_id main_id, COUNT(*) item_count,
+                   SUM(CASE WHEN judge_result IS NOT NULL THEN 1 ELSE 0 END) judged_count,
+                   SUM(CASE WHEN judge_result = 'NG' THEN 1 ELSE 0 END) ng_count
+            FROM qc_ipqc_item WHERE is_deleted = 0 GROUP BY ipqc_id
+        ) s ON s.main_id = m.ipqc_id
+        WHERE m.is_deleted = 0
+        UNION ALL
+        SELECT m.fqc_id, 'FQC', m.fqc_no, m.inspect_date, m.work_main_no,
+               '生产部', m.product_model, NULL, m.batch_qty, m.sample_qty,
+               m.inspector_code, m.conclusion, m.order_status, 0,
+               COALESCE(s.item_count, 0), COALESCE(s.judged_count, 0),
+               COALESCE(s.ng_count, 0), m.created_at
+        FROM qc_fqc_main m
+        LEFT JOIN (
+            SELECT fqc_id main_id, COUNT(*) item_count,
+                   SUM(CASE WHEN judge_result IS NOT NULL THEN 1 ELSE 0 END) judged_count,
+                   SUM(CASE WHEN judge_result = 'NG' THEN 1 ELSE 0 END) ng_count
+            FROM qc_fqc_item WHERE is_deleted = 0 GROUP BY fqc_id
+        ) s ON s.main_id = m.fqc_id
+        WHERE m.is_deleted = 0
+        UNION ALL
+        SELECT m.oqc_id, 'OQC', m.oqc_no, m.inspect_date,
+               COALESCE(m.delivery_no, m.so_no), m.customer_name, m.product_model,
+               NULL, m.ship_qty, m.sample_qty, m.inspector_code, m.conclusion,
+               m.order_status, 0, COALESCE(s.item_count, 0),
+               COALESCE(s.judged_count, 0), COALESCE(s.ng_count, 0), m.created_at
+        FROM qc_oqc_main m
+        LEFT JOIN (
+            SELECT oqc_id main_id, COUNT(*) item_count,
+                   SUM(CASE WHEN judge_result IS NOT NULL THEN 1 ELSE 0 END) judged_count,
+                   SUM(CASE WHEN judge_result = 'NG' THEN 1 ELSE 0 END) ng_count
+            FROM qc_oqc_item WHERE is_deleted = 0 GROUP BY oqc_id
+        ) s ON s.main_id = m.oqc_id
+        WHERE m.is_deleted = 0
+    </sql>
+
+    <select id="summary" resultType="com.feitai.crm.model.quality.QualitySummary">
+        SELECT
+            (SELECT COUNT(*) FROM (<include refid="inspectionUnion"/>) q) AS totalInspections,
+            (SELECT COUNT(*) FROM (<include refid="inspectionUnion"/>) q
+                WHERE q.status IN ('待检', '检验中')) AS pendingInspections,
+            (SELECT COUNT(*) FROM (<include refid="inspectionUnion"/>) q
+                WHERE q.conclusion IS NOT NULL) AS concludedInspections,
+            (SELECT
+                (SELECT COUNT(*) FROM qc_iqc_main
+                    WHERE is_deleted = 0 AND release_flag = 1 AND order_status = '已审核')
+                +
+                (SELECT COUNT(*) FROM qc_oqc_main
+                    WHERE is_deleted = 0 AND conclusion = '放行' AND order_status = '已审核')
+            ) AS releasedInspections,
+            (SELECT COUNT(*) FROM qc_defect_record
+                WHERE is_deleted = 0 AND record_status != '已关闭') AS openDefects,
+            (SELECT COUNT(*) FROM qc_iqc_main
+                WHERE is_deleted = 0 AND order_status IN ('待检', '检验中')) AS iqcPending,
+            (SELECT COUNT(*) FROM qc_ipqc_main
+                WHERE is_deleted = 0 AND order_status IN ('待检', '检验中')) AS ipqcPending,
+            (SELECT COUNT(*) FROM qc_fqc_main
+                WHERE is_deleted = 0 AND order_status IN ('待检', '检验中')) AS fqcPending,
+            (SELECT COUNT(*) FROM qc_oqc_main
+                WHERE is_deleted = 0 AND order_status IN ('待检', '检验中')) AS oqcPending,
+            COALESCE((
+                SELECT ROUND(
+                    SUM(CASE WHEN q.conclusion IN
+                        ('合格', '让步接收', '合格(返工)', '合格(让步待定)', '放行')
+                        THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(*), 0), 2)
+                FROM (<include refid="inspectionUnion"/>) q
+                WHERE q.conclusion IS NOT NULL
+            ), 0) AS passRate
+    </select>
+
+    <select id="passRates" resultType="com.feitai.crm.model.quality.StagePassRate">
+        SELECT q.stage,
+               COUNT(*) AS total,
+               SUM(CASE WHEN q.conclusion IN
+                   ('合格', '让步接收', '合格(返工)', '合格(让步待定)', '放行')
+                   THEN 1 ELSE 0 END) AS passed,
+               COALESCE(ROUND(
+                   SUM(CASE WHEN q.conclusion IN
+                       ('合格', '让步接收', '合格(返工)', '合格(让步待定)', '放行')
+                       THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(*), 0), 2), 0)
+                   AS passRate
+        FROM (<include refid="inspectionUnion"/>) q
+        GROUP BY q.stage
+        ORDER BY FIELD(q.stage, 'IQC', 'IPQC', 'FQC', 'OQC')
+    </select>
+
+    <select id="defectPareto" resultType="com.feitai.crm.model.quality.DefectPareto">
+        SELECT stage, defect_code AS defectCode, MAX(defect_desc) AS defectDesc,
+               COUNT(*) AS occurrences, SUM(defect_qty) AS defectQty
+        FROM qc_defect_record
+        WHERE is_deleted = 0
+        GROUP BY stage, defect_code
+        ORDER BY occurrences DESC, defectQty DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="inspections" resultType="com.feitai.crm.model.quality.QualityInspectionView">
+        SELECT q.*
+        FROM (<include refid="inspectionUnion"/>) q
+        <where>
+            <if test="stage != null and stage != ''">
+                q.stage = #{stage}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    q.inspectionNo LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.sourceNo LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.partnerName LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.materialProduct LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.status LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.conclusion LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+        ORDER BY q.createdAt DESC, q.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countInspections" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM (<include refid="inspectionUnion"/>) q
+        <where>
+            <if test="stage != null and stage != ''">
+                q.stage = #{stage}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    q.inspectionNo LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.sourceNo LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.partnerName LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.materialProduct LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.status LIKE CONCAT('%', #{keyword}, '%')
+                    OR q.conclusion LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+    </select>
+
+    <sql id="detailMetrics">
+        COALESCE(s.item_count, 0) AS itemCount,
+        COALESCE(s.judged_count, 0) AS judgedCount,
+        COALESCE(s.ng_count, 0) AS ngCount
+    </sql>
+
+    <select id="iqcDetail" resultType="com.feitai.crm.model.quality.QualityInspectionDetail">
+        SELECT m.iqc_id AS id, 'IQC' AS stage, m.iqc_no AS inspectionNo,
+               m.arrival_date AS inspectionDate,
+               COALESCE(m.receipt_no, m.po_no) AS sourceNo,
+               m.supplier_name AS partnerName,
+               CONCAT(COALESCE(m.material_code, ''), ' ', COALESCE(m.material_name, ''))
+                   AS materialProduct,
+               m.material_batch AS batchNo, m.arrival_qty AS batchQty,
+               m.sample_qty AS sampleQty, m.inspector_code AS inspectorCode,
+               m.conclusion, m.order_status AS status, m.release_flag AS releaseFlag,
+               <include refid="detailMetrics"/>, m.created_at AS createdAt,
+               m.receipt_id AS sourceId, m.source_item_id AS sourceItemId,
+               NULL AS process, NULL AS shift, NULL AS machineNo, NULL AS workOrderNo,
+               m.po_no AS poNo, m.receipt_no AS receiptNo, NULL AS deliveryNo, NULL AS soNo,
+               m.supplier_code AS supplierCode, m.supplier_name AS supplierName,
+               NULL AS customerCode, NULL AS customerName,
+               m.material_name AS productModel, m.material_code AS materialCode,
+               m.material_name AS materialName, NULL AS brand, NULL AS caseSpec,
+               m.reviewer_code AS reviewerCode, m.remark
+        FROM qc_iqc_main m
+        LEFT JOIN (
+            SELECT iqc_id main_id, COUNT(*) item_count,
+                   SUM(CASE WHEN judge_result IS NOT NULL THEN 1 ELSE 0 END) judged_count,
+                   SUM(CASE WHEN judge_result = 'NG' THEN 1 ELSE 0 END) ng_count
+            FROM qc_iqc_item WHERE is_deleted = 0 GROUP BY iqc_id
+        ) s ON s.main_id = m.iqc_id
+        WHERE m.iqc_id = #{id} AND m.is_deleted = 0
+    </select>
+
+    <select id="ipqcDetail" resultType="com.feitai.crm.model.quality.QualityInspectionDetail">
+        SELECT m.ipqc_id AS id, 'IPQC' AS stage, m.ipqc_no AS inspectionNo,
+               m.patrol_date AS inspectionDate, m.work_main_no AS sourceNo,
+               '生产部' AS partnerName, m.product_model AS materialProduct,
+               NULL AS batchNo, m.batch_qty AS batchQty, m.sample_qty AS sampleQty,
+               m.inspector_code AS inspectorCode, m.conclusion,
+               m.order_status AS status, 0 AS releaseFlag,
+               <include refid="detailMetrics"/>, m.created_at AS createdAt,
+               m.work_order_id AS sourceId, NULL AS sourceItemId,
+               m.process, m.shift, m.machine_no AS machineNo, m.work_main_no AS workOrderNo,
+               NULL AS poNo, NULL AS receiptNo, NULL AS deliveryNo, NULL AS soNo,
+               NULL AS supplierCode, NULL AS supplierName,
+               NULL AS customerCode, NULL AS customerName, m.product_model AS productModel,
+               NULL AS materialCode, NULL AS materialName, NULL AS brand, NULL AS caseSpec,
+               m.leader_code AS reviewerCode, m.remark
+        FROM qc_ipqc_main m
+        LEFT JOIN (
+            SELECT ipqc_id main_id, COUNT(*) item_count,
+                   SUM(CASE WHEN judge_result IS NOT NULL THEN 1 ELSE 0 END) judged_count,
+                   SUM(CASE WHEN judge_result = 'NG' THEN 1 ELSE 0 END) ng_count
+            FROM qc_ipqc_item WHERE is_deleted = 0 GROUP BY ipqc_id
+        ) s ON s.main_id = m.ipqc_id
+        WHERE m.ipqc_id = #{id} AND m.is_deleted = 0
+    </select>
+
+    <select id="fqcDetail" resultType="com.feitai.crm.model.quality.QualityInspectionDetail">
+        SELECT m.fqc_id AS id, 'FQC' AS stage, m.fqc_no AS inspectionNo,
+               m.inspect_date AS inspectionDate, m.work_main_no AS sourceNo,
+               '生产部' AS partnerName, m.product_model AS materialProduct,
+               NULL AS batchNo, m.batch_qty AS batchQty, m.sample_qty AS sampleQty,
+               m.inspector_code AS inspectorCode, m.conclusion,
+               m.order_status AS status, 0 AS releaseFlag,
+               <include refid="detailMetrics"/>, m.created_at AS createdAt,
+               m.work_order_id AS sourceId, NULL AS sourceItemId,
+               NULL AS process, NULL AS shift, NULL AS machineNo,
+               m.work_main_no AS workOrderNo, NULL AS poNo, NULL AS receiptNo,
+               NULL AS deliveryNo, NULL AS soNo, NULL AS supplierCode,
+               NULL AS supplierName, NULL AS customerCode, NULL AS customerName,
+               m.product_model AS productModel,
+               NULL AS materialCode, NULL AS materialName, m.brand, m.case_spec AS caseSpec,
+               m.manager_code AS reviewerCode, m.remark
+        FROM qc_fqc_main m
+        LEFT JOIN (
+            SELECT fqc_id main_id, COUNT(*) item_count,
+                   SUM(CASE WHEN judge_result IS NOT NULL THEN 1 ELSE 0 END) judged_count,
+                   SUM(CASE WHEN judge_result = 'NG' THEN 1 ELSE 0 END) ng_count
+            FROM qc_fqc_item WHERE is_deleted = 0 GROUP BY fqc_id
+        ) s ON s.main_id = m.fqc_id
+        WHERE m.fqc_id = #{id} AND m.is_deleted = 0
+    </select>
+
+    <select id="oqcDetail" resultType="com.feitai.crm.model.quality.QualityInspectionDetail">
+        SELECT m.oqc_id AS id, 'OQC' AS stage, m.oqc_no AS inspectionNo,
+               m.inspect_date AS inspectionDate,
+               COALESCE(m.delivery_no, m.so_no) AS sourceNo,
+               m.customer_name AS partnerName, m.product_model AS materialProduct,
+               NULL AS batchNo, m.ship_qty AS batchQty, m.sample_qty AS sampleQty,
+               m.inspector_code AS inspectorCode, m.conclusion,
+               m.order_status AS status, 0 AS releaseFlag,
+               <include refid="detailMetrics"/>, m.created_at AS createdAt,
+               m.delivery_id AS sourceId, m.source_item_id AS sourceItemId,
+               NULL AS process, NULL AS shift, NULL AS machineNo, NULL AS workOrderNo,
+               NULL AS poNo, NULL AS receiptNo, m.delivery_no AS deliveryNo,
+               m.so_no AS soNo, NULL AS supplierCode, NULL AS supplierName,
+               m.customer_code AS customerCode, m.customer_name AS customerName,
+               m.product_model AS productModel, m.material_code AS materialCode,
+               m.material_name AS materialName,
+               m.brand, NULL AS caseSpec, m.release_code AS reviewerCode, m.remark
+        FROM qc_oqc_main m
+        LEFT JOIN (
+            SELECT oqc_id main_id, COUNT(*) item_count,
+                   SUM(CASE WHEN judge_result IS NOT NULL THEN 1 ELSE 0 END) judged_count,
+                   SUM(CASE WHEN judge_result = 'NG' THEN 1 ELSE 0 END) ng_count
+            FROM qc_oqc_item WHERE is_deleted = 0 GROUP BY oqc_id
+        ) s ON s.main_id = m.oqc_id
+        WHERE m.oqc_id = #{id} AND m.is_deleted = 0
+    </select>
+
+    <select id="inspectionItems" resultType="com.feitai.crm.model.quality.QualityInspectionItem">
+        <choose>
+            <when test="stage == 'IQC'">
+                SELECT id, item_code AS itemCode, item_name AS itemName,
+                       standard_req AS standardReq, method_tool AS methodTool,
+                       measured_value AS measuredValue, judge_level AS judgeLevel,
+                       judge_result AS judgeResult, defect_code AS defectCode,
+                       defect_qty AS defectQty, disposal, remark
+                FROM qc_iqc_item
+                WHERE iqc_id = #{mainId} AND is_deleted = 0
+            </when>
+            <when test="stage == 'IPQC'">
+                SELECT id, item_code AS itemCode, item_name AS itemName,
+                       standard_req AS standardReq, method_tool AS methodTool,
+                       measured_value AS measuredValue, judge_level AS judgeLevel,
+                       judge_result AS judgeResult, defect_code AS defectCode,
+                       defect_qty AS defectQty, disposal, remark
+                FROM qc_ipqc_item
+                WHERE ipqc_id = #{mainId} AND is_deleted = 0
+            </when>
+            <when test="stage == 'FQC'">
+                SELECT id, item_code AS itemCode, item_name AS itemName,
+                       standard_req AS standardReq, method_tool AS methodTool,
+                       measured_value AS measuredValue, judge_level AS judgeLevel,
+                       judge_result AS judgeResult, defect_code AS defectCode,
+                       defect_qty AS defectQty, disposal, remark
+                FROM qc_fqc_item
+                WHERE fqc_id = #{mainId} AND is_deleted = 0
+            </when>
+            <otherwise>
+                SELECT id, item_code AS itemCode, item_name AS itemName,
+                       standard_req AS standardReq, method_tool AS methodTool,
+                       measured_value AS measuredValue, judge_level AS judgeLevel,
+                       judge_result AS judgeResult, defect_code AS defectCode,
+                       defect_qty AS defectQty, disposal, remark
+                FROM qc_oqc_item
+                WHERE oqc_id = #{mainId} AND is_deleted = 0
+            </otherwise>
+        </choose>
+        ORDER BY id
+    </select>
+
+    <select id="lockedInspection" resultType="com.feitai.crm.model.quality.QualityInspectionLock">
+        <choose>
+            <when test="stage == 'IQC'">
+                SELECT iqc_id AS id, 'IQC' AS stage, iqc_no AS inspectionNo,
+                       order_status AS status, conclusion,
+                       CONCAT(COALESCE(material_code, ''), ' ', COALESCE(material_name, ''))
+                           AS productModel,
+                       material_batch AS materialBatch
+                FROM qc_iqc_main WHERE iqc_id = #{id} AND is_deleted = 0 FOR UPDATE
+            </when>
+            <when test="stage == 'IPQC'">
+                SELECT ipqc_id AS id, 'IPQC' AS stage, ipqc_no AS inspectionNo,
+                       order_status AS status, conclusion, product_model AS productModel,
+                       NULL AS materialBatch
+                FROM qc_ipqc_main WHERE ipqc_id = #{id} AND is_deleted = 0 FOR UPDATE
+            </when>
+            <when test="stage == 'FQC'">
+                SELECT fqc_id AS id, 'FQC' AS stage, fqc_no AS inspectionNo,
+                       order_status AS status, conclusion, product_model AS productModel,
+                       NULL AS materialBatch
+                FROM qc_fqc_main WHERE fqc_id = #{id} AND is_deleted = 0 FOR UPDATE
+            </when>
+            <otherwise>
+                SELECT oqc_id AS id, 'OQC' AS stage, oqc_no AS inspectionNo,
+                       order_status AS status, conclusion, product_model AS productModel,
+                       NULL AS materialBatch
+                FROM qc_oqc_main WHERE oqc_id = #{id} AND is_deleted = 0 FOR UPDATE
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="standards" resultType="com.feitai.crm.model.quality.QualityStandardItem">
+        SELECT item_id AS id, item_code AS itemCode, stage, process,
+               item_name AS itemName, method_tool AS methodTool,
+               standard_req AS standardReq, aql_plan AS aqlPlan,
+               frequency, judge_level AS judgeLevel, sort_no AS sortNo,
+               status, remark
+        FROM bas_qc_item
+        WHERE is_deleted = 0
+        <if test="stage != null and stage != ''">
+            AND stage = #{stage}
+        </if>
+        <if test="process != null and process != ''">
+            AND process = #{process}
+        </if>
+        <if test="activeOnly">
+            AND status = 1
+        </if>
+        ORDER BY stage, sort_no, item_id
+    </select>
+
+    <select id="standardById" resultType="com.feitai.crm.model.quality.QualityStandardItem">
+        SELECT item_id AS id, item_code AS itemCode, stage, process,
+               item_name AS itemName, method_tool AS methodTool,
+               standard_req AS standardReq, aql_plan AS aqlPlan,
+               frequency, judge_level AS judgeLevel, sort_no AS sortNo,
+               status, remark
+        FROM bas_qc_item WHERE item_id = #{id} AND is_deleted = 0
+    </select>
+
+    <select id="countStandardCode" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM bas_qc_item
+        WHERE item_code = #{itemCode} AND is_deleted = 0
+        <if test="excludedId != null">
+            AND item_id &lt;&gt; #{excludedId}
+        </if>
+    </select>
+
+    <insert id="insertStandard" useGeneratedKeys="true" keyProperty="item.id">
+        INSERT INTO bas_qc_item
+            (item_code, stage, process, item_name, method_tool, standard_req,
+             aql_plan, frequency, judge_level, sort_no, status, created_by, remark)
+        VALUES
+            (#{item.itemCode}, #{item.stage}, #{item.process}, #{item.itemName},
+             #{item.methodTool}, #{item.standardReq}, #{item.aqlPlan}, #{item.frequency},
+             #{item.judgeLevel}, #{item.sortNo}, #{item.status}, #{actor}, #{item.remark})
+    </insert>
+
+    <update id="updateStandard">
+        UPDATE bas_qc_item
+        SET item_code = #{item.itemCode}, stage = #{item.stage}, process = #{item.process},
+            item_name = #{item.itemName}, method_tool = #{item.methodTool},
+            standard_req = #{item.standardReq}, aql_plan = #{item.aqlPlan},
+            frequency = #{item.frequency}, judge_level = #{item.judgeLevel},
+            sort_no = #{item.sortNo}, status = #{item.status},
+            updated_by = #{actor}, remark = #{item.remark}
+        WHERE item_id = #{item.id} AND is_deleted = 0
+    </update>
+
+    <select id="defects" resultType="com.feitai.crm.model.quality.QualityDefectCode">
+        SELECT defect_id AS id, defect_code AS defectCode,
+               defect_category AS defectCategory, defect_desc AS defectDesc,
+               apply_stage AS applyStage, judge_level AS judgeLevel, status, remark
+        FROM bas_qc_defect
+        WHERE is_deleted = 0
+        <if test="stage != null and stage != ''">
+            AND (apply_stage IS NULL OR apply_stage = ''
+                 OR FIND_IN_SET(#{stage}, REPLACE(apply_stage, ' ', '')) &gt; 0)
+        </if>
+        <if test="activeOnly">
+            AND status = 1
+        </if>
+        ORDER BY defect_code
+    </select>
+
+    <select id="defectCodeById" resultType="com.feitai.crm.model.quality.QualityDefectCode">
+        SELECT defect_id AS id, defect_code AS defectCode,
+               defect_category AS defectCategory, defect_desc AS defectDesc,
+               apply_stage AS applyStage, judge_level AS judgeLevel, status, remark
+        FROM bas_qc_defect WHERE defect_id = #{id} AND is_deleted = 0
+    </select>
+
+    <select id="countDefectCode" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM bas_qc_defect
+        WHERE defect_code = #{defectCode} AND is_deleted = 0
+        <if test="excludedId != null">
+            AND defect_id &lt;&gt; #{excludedId}
+        </if>
+    </select>
+
+    <insert id="insertDefectCode" useGeneratedKeys="true" keyProperty="item.id">
+        INSERT INTO bas_qc_defect
+            (defect_code, defect_category, defect_desc, apply_stage,
+             judge_level, status, created_by, remark)
+        VALUES
+            (#{item.defectCode}, #{item.defectCategory}, #{item.defectDesc},
+             #{item.applyStage}, #{item.judgeLevel}, #{item.status}, #{actor}, #{item.remark})
+    </insert>
+
+    <update id="updateDefectCode">
+        UPDATE bas_qc_defect
+        SET defect_code = #{item.defectCode}, defect_category = #{item.defectCategory},
+            defect_desc = #{item.defectDesc}, apply_stage = #{item.applyStage},
+            judge_level = #{item.judgeLevel}, status = #{item.status},
+            updated_by = #{actor}, remark = #{item.remark}
+        WHERE defect_id = #{item.id} AND is_deleted = 0
+    </update>
+
+    <select id="sourceOptions" resultType="com.feitai.crm.model.quality.QualitySourceOption">
+        <choose>
+            <when test="stage == 'IQC'">
+                SELECT i.id, r.id AS sourceId, r.receipt_no AS sourceNo,
+                       o.order_no AS parentNo,
+                       r.status AS sourceStatus, s.supplier_code AS partnerCode,
+                       s.supplier_name AS partnerName,
+                       m.material_code AS itemCode, m.material_name AS itemName,
+                       m.specification, i.batch_no AS batchNo, i.quantity,
+                       r.receipt_date AS businessDate
+                FROM pur_receipt_item i
+                JOIN pur_receipt r ON r.id = i.receipt_id
+                    AND r.status IN ('DRAFT', 'POSTED')
+                JOIN pur_order o ON o.id = r.order_id
+                JOIN erp_supplier s ON s.id = r.supplier_id
+                JOIN erp_material m ON m.id = i.material_id
+                <if test="keyword != null and keyword != ''">
+                    WHERE r.receipt_no LIKE CONCAT('%', #{keyword}, '%')
+                       OR o.order_no LIKE CONCAT('%', #{keyword}, '%')
+                       OR s.supplier_name LIKE CONCAT('%', #{keyword}, '%')
+                       OR m.material_code LIKE CONCAT('%', #{keyword}, '%')
+                       OR m.material_name LIKE CONCAT('%', #{keyword}, '%')
+                </if>
+                ORDER BY r.id DESC, i.id
+                LIMIT 100
+            </when>
+            <when test="stage == 'IPQC' or stage == 'FQC'">
+                SELECT w.id, w.id AS sourceId, w.work_order_no AS sourceNo,
+                       NULL AS parentNo,
+                       w.status AS sourceStatus, NULL AS partnerCode,
+                       '生产部' AS partnerName,
+                       m.material_code AS itemCode, m.material_name AS itemName,
+                       m.specification, NULL AS batchNo,
+                       CASE WHEN #{stage} = 'FQC'
+                            THEN w.completed_quantity ELSE w.planned_quantity END AS quantity,
+                       w.start_date AS businessDate
+                FROM mo_work_order w
+                JOIN erp_material m ON m.id = w.product_id
+                WHERE w.status IN ('RELEASED', 'IN_PROGRESS', 'COMPLETED')
+                <if test="stage == 'FQC'">
+                    AND w.status = 'COMPLETED'
+                </if>
+                <if test="keyword != null and keyword != ''">
+                    AND (w.work_order_no LIKE CONCAT('%', #{keyword}, '%')
+                         OR m.material_code LIKE CONCAT('%', #{keyword}, '%')
+                         OR m.material_name LIKE CONCAT('%', #{keyword}, '%'))
+                </if>
+                ORDER BY w.id DESC
+                LIMIT 100
+            </when>
+            <otherwise>
+                SELECT i.id, d.id AS sourceId, d.delivery_no AS sourceNo,
+                       o.order_no AS parentNo,
+                       d.status AS sourceStatus, c.customer_code AS partnerCode,
+                       c.customer_name AS partnerName,
+                       m.material_code AS itemCode, m.material_name AS itemName,
+                       m.specification, NULL AS batchNo, i.quantity,
+                       d.delivery_date AS businessDate
+                FROM sal_delivery_item i
+                JOIN sal_delivery d ON d.id = i.delivery_id
+                    AND d.status IN ('DRAFT', 'POSTED')
+                JOIN sal_order o ON o.id = d.order_id
+                JOIN erp_customer c ON c.id = d.customer_id
+                JOIN erp_material m ON m.id = i.material_id
+                <if test="keyword != null and keyword != ''">
+                    WHERE d.delivery_no LIKE CONCAT('%', #{keyword}, '%')
+                       OR o.order_no LIKE CONCAT('%', #{keyword}, '%')
+                       OR c.customer_name LIKE CONCAT('%', #{keyword}, '%')
+                       OR m.material_code LIKE CONCAT('%', #{keyword}, '%')
+                       OR m.material_name LIKE CONCAT('%', #{keyword}, '%')
+                </if>
+                ORDER BY d.id DESC, i.id
+                LIMIT 100
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="sourceOption" resultType="com.feitai.crm.model.quality.QualitySourceOption">
+        <choose>
+            <when test="stage == 'IQC'">
+                SELECT i.id, r.id AS sourceId, r.receipt_no AS sourceNo,
+                       o.order_no AS parentNo,
+                       r.status AS sourceStatus, s.supplier_code AS partnerCode,
+                       s.supplier_name AS partnerName,
+                       m.material_code AS itemCode, m.material_name AS itemName,
+                       m.specification, i.batch_no AS batchNo, i.quantity,
+                       r.receipt_date AS businessDate
+                FROM pur_receipt_item i
+                JOIN pur_receipt r ON r.id = i.receipt_id
+                    AND r.status IN ('DRAFT', 'POSTED')
+                JOIN pur_order o ON o.id = r.order_id
+                JOIN erp_supplier s ON s.id = r.supplier_id
+                JOIN erp_material m ON m.id = i.material_id
+                WHERE i.id = #{id}
+            </when>
+            <when test="stage == 'IPQC' or stage == 'FQC'">
+                SELECT w.id, w.id AS sourceId, w.work_order_no AS sourceNo,
+                       NULL AS parentNo,
+                       w.status AS sourceStatus, NULL AS partnerCode,
+                       '生产部' AS partnerName,
+                       m.material_code AS itemCode, m.material_name AS itemName,
+                       m.specification, NULL AS batchNo,
+                       CASE WHEN #{stage} = 'FQC'
+                            THEN w.completed_quantity ELSE w.planned_quantity END AS quantity,
+                       w.start_date AS businessDate
+                FROM mo_work_order w
+                JOIN erp_material m ON m.id = w.product_id
+                WHERE w.id = #{id} AND w.status IN ('RELEASED', 'IN_PROGRESS', 'COMPLETED')
+            </when>
+            <otherwise>
+                SELECT i.id, d.id AS sourceId, d.delivery_no AS sourceNo,
+                       o.order_no AS parentNo,
+                       d.status AS sourceStatus, c.customer_code AS partnerCode,
+                       c.customer_name AS partnerName,
+                       m.material_code AS itemCode, m.material_name AS itemName,
+                       m.specification, NULL AS batchNo, i.quantity,
+                       d.delivery_date AS businessDate
+                FROM sal_delivery_item i
+                JOIN sal_delivery d ON d.id = i.delivery_id
+                    AND d.status IN ('DRAFT', 'POSTED')
+                JOIN sal_order o ON o.id = d.order_id
+                JOIN erp_customer c ON c.id = d.customer_id
+                JOIN erp_material m ON m.id = i.material_id
+                WHERE i.id = #{id}
+            </otherwise>
+        </choose>
+    </select>
+
+    <insert id="insertInspection"
+            useGeneratedKeys="true"
+            keyProperty="inspection.id">
+        <choose>
+            <when test="stage == 'IQC'">
+                INSERT INTO qc_iqc_main
+                    (iqc_no, arrival_date, receipt_id, receipt_no, source_item_id,
+                     supplier_code, supplier_name, po_no, material_category, material_code,
+                     material_name, material_batch, arrival_qty, sample_qty, inspector_code,
+                     reviewer_code, order_status, created_by, remark)
+                VALUES
+                    (#{inspection.inspectionNo}, #{inspection.inspectionDate},
+                     #{inspection.sourceId}, #{inspection.sourceNo}, #{inspection.sourceItemId},
+                     #{inspection.supplierCode}, #{inspection.supplierName}, #{inspection.poNo},
+                     #{inspection.productModel}, #{inspection.materialCode},
+                     #{inspection.materialName}, #{inspection.batchNo}, #{inspection.batchQty},
+                     #{inspection.sampleQty}, #{inspection.inspectorCode},
+                     #{inspection.reviewerCode}, '待检', #{actor}, #{inspection.remark})
+            </when>
+            <when test="stage == 'IPQC'">
+                INSERT INTO qc_ipqc_main
+                    (ipqc_no, patrol_date, work_order_id, work_main_no, product_model,
+                     process, shift, machine_no, batch_qty, sample_qty, inspector_code,
+                     leader_code, order_status, created_by, remark)
+                VALUES
+                    (#{inspection.inspectionNo}, #{inspection.inspectionDate},
+                     #{inspection.sourceId}, #{inspection.sourceNo}, #{inspection.productModel},
+                     #{inspection.process}, #{inspection.shift}, #{inspection.machineNo},
+                     #{inspection.batchQty}, #{inspection.sampleQty},
+                     #{inspection.inspectorCode}, #{inspection.reviewerCode},
+                     '待检', #{actor}, #{inspection.remark})
+            </when>
+            <when test="stage == 'FQC'">
+                INSERT INTO qc_fqc_main
+                    (fqc_no, inspect_date, work_order_id, work_main_no, product_model,
+                     brand, case_spec, batch_qty, sample_qty, inspector_code, manager_code,
+                     order_status, created_by, remark)
+                VALUES
+                    (#{inspection.inspectionNo}, #{inspection.inspectionDate},
+                     #{inspection.sourceId}, #{inspection.sourceNo}, #{inspection.productModel},
+                     #{inspection.brand}, #{inspection.caseSpec}, #{inspection.batchQty},
+                     #{inspection.sampleQty}, #{inspection.inspectorCode},
+                     #{inspection.reviewerCode}, '待检', #{actor}, #{inspection.remark})
+            </when>
+            <otherwise>
+                INSERT INTO qc_oqc_main
+                    (oqc_no, inspect_date, delivery_id, source_item_id, delivery_no, so_no,
+                     customer_code, customer_name, material_code, material_name,
+                     product_model, brand, ship_qty, sample_qty,
+                     inspector_code, release_code, order_status, created_by, remark)
+                VALUES
+                    (#{inspection.inspectionNo}, #{inspection.inspectionDate},
+                     #{inspection.sourceId}, #{inspection.sourceItemId}, #{inspection.sourceNo},
+                     #{inspection.soNo}, #{inspection.customerCode}, #{inspection.customerName},
+                     #{inspection.materialCode}, #{inspection.materialName},
+                     #{inspection.productModel}, #{inspection.brand}, #{inspection.batchQty},
+                     #{inspection.sampleQty}, #{inspection.inspectorCode},
+                     #{inspection.reviewerCode}, '待检', #{actor}, #{inspection.remark})
+            </otherwise>
+        </choose>
+    </insert>
+
+    <insert id="insertInspectionItem">
+        <choose>
+            <when test="stage == 'IQC'">
+                INSERT INTO qc_iqc_item
+                    (iqc_id, item_code, item_name, standard_req, method_tool,
+                     judge_level, defect_qty, created_by)
+                VALUES
+                    (#{mainId}, #{standard.itemCode}, #{standard.itemName},
+                     #{standard.standardReq}, #{standard.methodTool}, #{standard.judgeLevel},
+                     0, #{actor})
+            </when>
+            <when test="stage == 'IPQC'">
+                INSERT INTO qc_ipqc_item
+                    (ipqc_id, item_code, item_name, standard_req, method_tool,
+                     judge_level, defect_qty, created_by)
+                VALUES
+                    (#{mainId}, #{standard.itemCode}, #{standard.itemName},
+                     #{standard.standardReq}, #{standard.methodTool}, #{standard.judgeLevel},
+                     0, #{actor})
+            </when>
+            <when test="stage == 'FQC'">
+                INSERT INTO qc_fqc_item
+                    (fqc_id, item_code, item_name, standard_req, method_tool,
+                     judge_level, defect_qty, created_by)
+                VALUES
+                    (#{mainId}, #{standard.itemCode}, #{standard.itemName},
+                     #{standard.standardReq}, #{standard.methodTool}, #{standard.judgeLevel},
+                     0, #{actor})
+            </when>
+            <otherwise>
+                INSERT INTO qc_oqc_item
+                    (oqc_id, item_code, item_name, standard_req, method_tool,
+                     judge_level, defect_qty, created_by)
+                VALUES
+                    (#{mainId}, #{standard.itemCode}, #{standard.itemName},
+                     #{standard.standardReq}, #{standard.methodTool}, #{standard.judgeLevel},
+                     0, #{actor})
+            </otherwise>
+        </choose>
+    </insert>
+
+    <update id="updateInspectionStatus">
+        <choose>
+            <when test="stage == 'IQC'">
+                UPDATE qc_iqc_main SET order_status = #{status}, updated_by = #{actor}
+                WHERE iqc_id = #{id} AND is_deleted = 0
+            </when>
+            <when test="stage == 'IPQC'">
+                UPDATE qc_ipqc_main SET order_status = #{status}, updated_by = #{actor}
+                WHERE ipqc_id = #{id} AND is_deleted = 0
+            </when>
+            <when test="stage == 'FQC'">
+                UPDATE qc_fqc_main SET order_status = #{status}, updated_by = #{actor}
+                WHERE fqc_id = #{id} AND is_deleted = 0
+            </when>
+            <otherwise>
+                UPDATE qc_oqc_main SET order_status = #{status}, updated_by = #{actor}
+                WHERE oqc_id = #{id} AND is_deleted = 0
+            </otherwise>
+        </choose>
+    </update>
+
+    <update id="judgeItem">
+        <choose>
+            <when test="stage == 'IQC'">
+                UPDATE qc_iqc_item
+                SET measured_value = #{item.measuredValue}, judge_result = #{item.judgeResult},
+                    defect_code = #{item.defectCode}, defect_qty = #{item.defectQty},
+                    disposal = #{item.disposal}, remark = #{item.remark}, updated_by = #{actor}
+                WHERE id = #{item.id} AND is_deleted = 0
+            </when>
+            <when test="stage == 'IPQC'">
+                UPDATE qc_ipqc_item
+                SET measured_value = #{item.measuredValue}, judge_result = #{item.judgeResult},
+                    defect_code = #{item.defectCode}, defect_qty = #{item.defectQty},
+                    disposal = #{item.disposal}, remark = #{item.remark}, updated_by = #{actor}
+                WHERE id = #{item.id} AND is_deleted = 0
+            </when>
+            <when test="stage == 'FQC'">
+                UPDATE qc_fqc_item
+                SET measured_value = #{item.measuredValue}, judge_result = #{item.judgeResult},
+                    defect_code = #{item.defectCode}, defect_qty = #{item.defectQty},
+                    disposal = #{item.disposal}, remark = #{item.remark}, updated_by = #{actor}
+                WHERE id = #{item.id} AND is_deleted = 0
+            </when>
+            <otherwise>
+                UPDATE qc_oqc_item
+                SET measured_value = #{item.measuredValue}, judge_result = #{item.judgeResult},
+                    defect_code = #{item.defectCode}, defect_qty = #{item.defectQty},
+                    disposal = #{item.disposal}, remark = #{item.remark}, updated_by = #{actor}
+                WHERE id = #{item.id} AND is_deleted = 0
+            </otherwise>
+        </choose>
+    </update>
+
+    <select id="defectInfo" resultType="com.feitai.crm.model.quality.QualityDefectInfo">
+        SELECT defect_code AS defectCode, defect_desc AS defectDesc,
+               apply_stage AS applyStage, judge_level AS judgeLevel
+        FROM bas_qc_defect
+        WHERE defect_code = #{defectCode} AND is_deleted = 0 AND status = 1
+    </select>
+
+    <delete id="deleteDefectRecordForItem">
+        DELETE FROM qc_defect_record
+        WHERE stage = #{stage}
+          AND item_source = #{sourceTable}
+          AND order_item_id = #{orderItemId}
+    </delete>
+
+    <insert id="upsertDefectRecord">
+        INSERT INTO qc_defect_record
+            (stage, order_no, order_item_id, item_source, product_model, material_batch,
+             defect_code, defect_desc, defect_qty, duty_type, duty_name,
+             record_status, created_by, remark)
+        VALUES
+            (#{stage}, #{inspection.inspectionNo}, #{item.id}, #{sourceTable},
+             #{inspection.productModel}, #{inspection.materialBatch}, #{item.defectCode},
+             #{defect.defectDesc}, #{item.defectQty}, #{dutyType}, #{dutyName},
+             '开放', #{actor}, #{item.remark})
+        ON DUPLICATE KEY UPDATE
+            product_model = VALUES(product_model),
+            material_batch = VALUES(material_batch),
+            defect_desc = VALUES(defect_desc),
+            defect_qty = VALUES(defect_qty),
+            duty_type = VALUES(duty_type),
+            duty_name = VALUES(duty_name),
+            record_status = '开放',
+            updated_by = VALUES(created_by),
+            remark = VALUES(remark),
+            is_deleted = 0
+    </insert>
+
+    <update id="conclude">
+        <choose>
+            <when test="stage == 'IQC'">
+                UPDATE qc_iqc_main
+                SET conclusion = #{conclusion}, order_status = '已判定', updated_by = #{actor}
+                WHERE iqc_id = #{id} AND is_deleted = 0
+            </when>
+            <when test="stage == 'IPQC'">
+                UPDATE qc_ipqc_main
+                SET conclusion = #{conclusion}, order_status = '已判定', updated_by = #{actor}
+                WHERE ipqc_id = #{id} AND is_deleted = 0
+            </when>
+            <when test="stage == 'FQC'">
+                UPDATE qc_fqc_main
+                SET conclusion = #{conclusion}, order_status = '已判定', updated_by = #{actor}
+                WHERE fqc_id = #{id} AND is_deleted = 0
+            </when>
+            <otherwise>
+                UPDATE qc_oqc_main
+                SET conclusion = #{conclusion}, order_status = '已判定', updated_by = #{actor}
+                WHERE oqc_id = #{id} AND is_deleted = 0
+            </otherwise>
+        </choose>
+    </update>
+
+    <update id="review">
+        <choose>
+            <when test="stage == 'IQC'">
+                UPDATE qc_iqc_main
+                SET conclusion = #{conclusion}, order_status = #{status},
+                    reviewer_code = #{reviewer}, release_flag = #{releaseFlag},
+                    remark = CONCAT(COALESCE(remark, ''), #{remarkSuffix}),
+                    updated_by = #{actor}
+                WHERE iqc_id = #{id} AND is_deleted = 0
+            </when>
+            <otherwise>
+                UPDATE qc_oqc_main
+                SET conclusion = #{conclusion}, order_status = #{status},
+                    release_code = #{reviewer},
+                    remark = CONCAT(COALESCE(remark, ''), #{remarkSuffix}),
+                    updated_by = #{actor}
+                WHERE oqc_id = #{id} AND is_deleted = 0
+            </otherwise>
+        </choose>
+    </update>
+
+    <select id="defectRecords" resultType="com.feitai.crm.model.quality.QualityDefectRecord">
+        SELECT record_id AS id, stage, order_no AS orderNo,
+               order_item_id AS orderItemId, item_source AS itemSource,
+               product_model AS productModel, material_batch AS materialBatch,
+               defect_code AS defectCode, defect_desc AS defectDesc,
+               defect_qty AS defectQty, discover_time AS discoverTime,
+               handler_code AS handlerCode, disposal_code AS disposalCode,
+               record_status AS recordStatus, duty_type AS dutyType,
+               duty_name AS dutyName, remark
+        FROM qc_defect_record
+        <where>
+            is_deleted = 0
+            <if test="stage != null and stage != ''">
+                AND stage = #{stage}
+            </if>
+            <if test="status != null and status != ''">
+                AND record_status = #{status}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    order_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR product_model LIKE CONCAT('%', #{keyword}, '%')
+                    OR material_batch LIKE CONCAT('%', #{keyword}, '%')
+                    OR defect_code LIKE CONCAT('%', #{keyword}, '%')
+                    OR defect_desc LIKE CONCAT('%', #{keyword}, '%')
+                    OR duty_name LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+        ORDER BY id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countDefectRecords" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM qc_defect_record
+        <where>
+            is_deleted = 0
+            <if test="stage != null and stage != ''">
+                AND stage = #{stage}
+            </if>
+            <if test="status != null and status != ''">
+                AND record_status = #{status}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    order_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR product_model LIKE CONCAT('%', #{keyword}, '%')
+                    OR material_batch LIKE CONCAT('%', #{keyword}, '%')
+                    OR defect_code LIKE CONCAT('%', #{keyword}, '%')
+                    OR defect_desc LIKE CONCAT('%', #{keyword}, '%')
+                    OR duty_name LIKE CONCAT('%', #{keyword}, '%')
+                )
+            </if>
+        </where>
+    </select>
+
+    <select id="defectRecordById" resultType="com.feitai.crm.model.quality.QualityDefectRecord">
+        SELECT record_id AS id, stage, order_no AS orderNo,
+               order_item_id AS orderItemId, item_source AS itemSource,
+               product_model AS productModel, material_batch AS materialBatch,
+               defect_code AS defectCode, defect_desc AS defectDesc,
+               defect_qty AS defectQty, discover_time AS discoverTime,
+               handler_code AS handlerCode, disposal_code AS disposalCode,
+               record_status AS recordStatus, duty_type AS dutyType,
+               duty_name AS dutyName, remark
+        FROM qc_defect_record
+        WHERE record_id = #{id} AND is_deleted = 0
+    </select>
+
+    <update id="updateDefectRecord">
+        UPDATE qc_defect_record
+        SET record_status = #{record.recordStatus}, duty_type = #{record.dutyType},
+            duty_name = #{record.dutyName}, handler_code = #{record.handlerCode},
+            disposal_code = #{record.disposalCode}, remark = #{record.remark},
+            updated_by = #{actor}
+        WHERE record_id = #{id} AND is_deleted = 0
+    </update>
+</mapper>
