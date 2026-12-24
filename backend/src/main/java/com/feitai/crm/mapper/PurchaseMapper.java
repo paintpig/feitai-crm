@@ -104,6 +104,10 @@ public interface PurchaseMapper {
             @Param("quantity") BigDecimal quantity,
             @Param("unitPrice") BigDecimal unitPrice);
 
+    int updateReceiptItemBatch(
+            @Param("id") Long id,
+            @Param("batchNo") String batchNo);
+
     PurchaseReceiptLock lockedReceipt(@Param("receiptId") Long receiptId);
 
     List<PurchaseReceiptItem> receiptItems(@Param("receiptId") Long receiptId);

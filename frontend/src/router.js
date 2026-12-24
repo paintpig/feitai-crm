@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { auth, loadCurrentUser, logout } from './auth'
+import { resolveFirstAuthorizedRoute } from './access'
 import AdminLayout from './layout/AdminLayout.vue'
 
 const routes = [
@@ -109,9 +110,20 @@ const routes = [
         component: () => import('./views/SalesView.vue'),
         meta: { title: '销售管理', permission: 'sales:view' },
       },
+      {
+        path: 'no-access',
+        name: 'no-access',
+        component: () => import('./views/NoAccessView.vue'),
+        meta: { title: '访问权限' },
+      },
+      {
+        path: ':pathMatch(.*)*',
+        name: 'not-found',
+        component: () => import('./views/NotFoundView.vue'),
+        meta: { title: '页面不存在' },
+      },
     ],
   },
-  { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
 ]
 
 const router = createRouter({
@@ -124,7 +136,7 @@ router.beforeEach(async (to) => {
     if (to.name === 'login' && auth.token) {
       try {
         const user = await loadCurrentUser(true)
-        return user?.mustChangePassword ? '/change-password' : '/dashboard'
+        return resolveFirstAuthorizedRoute(user)
       } catch {
         logout()
         return true
@@ -140,10 +152,14 @@ router.beforeEach(async (to) => {
       return '/change-password'
     }
     if (!user?.mustChangePassword && to.name === 'change-password') {
-      return '/dashboard'
+      return resolveFirstAuthorizedRoute(user)
+    }
+    const landingRoute = resolveFirstAuthorizedRoute(user)
+    if (to.name === 'no-access' && landingRoute !== '/no-access') {
+      return landingRoute
     }
     if (to.meta.permission && !user?.permissions?.includes(to.meta.permission)) {
-      return '/dashboard'
+      return landingRoute
     }
     return true
   } catch {

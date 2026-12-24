@@ -6,6 +6,8 @@ import java.sql.Timestamp;
 import java.util.List;
 
 import com.feitai.crm.common.ApiException;
+import com.feitai.crm.dto.ErpDtos;
+import com.feitai.crm.model.inventory.InventoryUnitTotal;
 import com.feitai.crm.model.warehouse.WarehouseAdjustment;
 import com.feitai.crm.model.warehouse.WarehouseAdjustmentItem;
 import com.feitai.crm.model.warehouse.WarehouseBalance;
@@ -32,6 +34,8 @@ public interface WarehouseMapper {
 
     WarehouseSummary summary();
 
+    List<InventoryUnitTotal> unitTotals();
+
     long countBalances(@Param("keyword") String keyword);
 
     List<WarehouseBalance> balances(
@@ -47,16 +51,27 @@ public interface WarehouseMapper {
             @Param("warehouseId") Long warehouseId,
             @Param("locationCode") String locationCode);
 
-    default Long insertLocation(
-            Long warehouseId,
-            String locationCode,
-            String locationName,
-            int status) {
+    default Long insertLocation(ErpDtos.WarehouseLocationRequest request) {
         WarehouseLocation params = WarehouseLocation.builder()
-                .warehouseId(warehouseId)
-                .locationCode(locationCode)
-                .locationName(locationName)
-                .status(status)
+                .warehouseId(request.warehouseId)
+                .locationCode(request.locationCode)
+                .locationName(request.locationName)
+                .zoneCode(request.zoneCode)
+                .aisleNo(request.aisleNo)
+                .rackNo(request.rackNo)
+                .levelNo(request.levelNo)
+                .binNo(request.binNo)
+                .temperatureMin(request.temperatureMin)
+                .temperatureMax(request.temperatureMax)
+                .humidityMin(request.humidityMin)
+                .humidityMax(request.humidityMax)
+                .controlLevel(request.controlLevel)
+                .hazardousFlag(Boolean.TRUE.equals(request.hazardousFlag) ? 1 : 0)
+                .isolationFlag(Boolean.TRUE.equals(request.isolationFlag) ? 1 : 0)
+                .lockRequiredFlag(Boolean.TRUE.equals(request.lockRequiredFlag) ? 1 : 0)
+                .capacityQuantity(request.capacityQuantity)
+                .inventoryCycle(request.inventoryCycle)
+                .status(request.status == null ? 1 : request.status)
                 .build();
         insertLocationRow(params);
         return generatedId(params.getId());
@@ -73,12 +88,35 @@ public interface WarehouseMapper {
             @Param("locationCode") String locationCode,
             @Param("id") Long id);
 
-    int updateLocation(
-            @Param("id") Long id,
-            @Param("warehouseId") Long warehouseId,
-            @Param("locationCode") String locationCode,
-            @Param("locationName") String locationName,
-            @Param("status") int status);
+    default int updateLocation(
+            Long id,
+            ErpDtos.WarehouseLocationRequest request) {
+        WarehouseLocation params = WarehouseLocation.builder()
+                .id(id)
+                .warehouseId(request.warehouseId)
+                .locationCode(request.locationCode)
+                .locationName(request.locationName)
+                .zoneCode(request.zoneCode)
+                .aisleNo(request.aisleNo)
+                .rackNo(request.rackNo)
+                .levelNo(request.levelNo)
+                .binNo(request.binNo)
+                .temperatureMin(request.temperatureMin)
+                .temperatureMax(request.temperatureMax)
+                .humidityMin(request.humidityMin)
+                .humidityMax(request.humidityMax)
+                .controlLevel(request.controlLevel)
+                .hazardousFlag(Boolean.TRUE.equals(request.hazardousFlag) ? 1 : 0)
+                .isolationFlag(Boolean.TRUE.equals(request.isolationFlag) ? 1 : 0)
+                .lockRequiredFlag(Boolean.TRUE.equals(request.lockRequiredFlag) ? 1 : 0)
+                .capacityQuantity(request.capacityQuantity)
+                .inventoryCycle(request.inventoryCycle)
+                .status(request.status == null ? 1 : request.status)
+                .build();
+        return updateLocationRow(params);
+    }
+
+    int updateLocationRow(WarehouseLocation params);
 
     long countFreezes(@Param("keyword") String keyword);
 
@@ -103,6 +141,7 @@ public interface WarehouseMapper {
             String freezeType,
             BigDecimal quantity,
             String sourceNo,
+            Long sourceLineId,
             String remark,
             Long userId) {
         WarehouseFreeze params = WarehouseFreeze.builder()
@@ -115,6 +154,7 @@ public interface WarehouseMapper {
                 .freezeType(freezeType)
                 .quantity(quantity)
                 .sourceNo(sourceNo)
+                .sourceLineId(sourceLineId)
                 .remark(remark)
                 .createdBy(userId)
                 .build();
@@ -130,12 +170,25 @@ public interface WarehouseMapper {
             @Param("stockId") Long stockId,
             @Param("quantity") BigDecimal quantity);
 
+    int decreaseStockQuantity(
+            @Param("stockId") Long stockId,
+            @Param("quantity") BigDecimal quantity);
+
     int updateFreeze(
             @Param("id") Long id,
             @Param("remainingQuantity") BigDecimal remainingQuantity,
             @Param("status") String status,
             @Param("releasedAt") Timestamp releasedAt,
             @Param("releasedBy") Long releasedBy);
+
+    List<WarehouseFreeze> activeQualityHoldsForUpdate(
+            @Param("freezeType") String freezeType,
+            @Param("sourceNo") String sourceNo,
+            @Param("sourceLineId") Long sourceLineId);
+
+    int updateFreezeType(
+            @Param("id") Long id,
+            @Param("freezeType") String freezeType);
 
     long countTransfers(@Param("keyword") String keyword);
 

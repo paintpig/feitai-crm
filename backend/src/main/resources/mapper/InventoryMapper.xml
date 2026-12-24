@@ -12,9 +12,15 @@
                COALESCE(l.location_name, '默认库位') AS locationName,
                s.batch_no AS batchNo, s.expire_date AS expireDate, s.received_at AS receivedAt,
                s.quantity, s.locked_quantity AS lockedQuantity,
-               (s.quantity - s.locked_quantity) AS availableQuantity, s.unit_cost AS unitCost,
+               CASE WHEN s.quality_status = 'AVAILABLE'
+                    THEN GREATEST(s.quantity - s.locked_quantity, 0)
+                    ELSE 0 END AS availableQuantity,
+               s.unit_cost AS unitCost,
                (s.quantity * s.unit_cost) AS stockAmount, m.safety_stock AS safetyStock,
                CASE WHEN s.quantity &lt;= m.safety_stock THEN 1 ELSE 0 END AS belowSafety,
+               s.quality_status AS qualityStatus,
+               s.quality_reference_type AS qualityReferenceType,
+               s.quality_reference_id AS qualityReferenceId,
                s.updated_at AS updatedAt
         FROM inv_stock s
         JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0
@@ -51,7 +57,8 @@
     <select id="logs" resultType="com.feitai.crm.model.inventory.InventoryLogView">
         SELECT log.id, log.biz_type AS bizType, log.biz_no AS bizNo, log.biz_id AS bizId,
                log.material_id AS materialId, m.material_code AS materialCode,
-               m.material_name AS materialName, log.warehouse_id AS warehouseId,
+               m.material_name AS materialName, m.unit_code AS unitCode,
+               log.warehouse_id AS warehouseId,
                w.warehouse_name AS warehouseName, log.location_id AS locationId,
                COALESCE(loc.location_code, '-') AS locationCode, log.batch_no AS batchNo,
                log.quantity_change AS quantityChange, log.balance_after AS balanceAfter,
@@ -93,14 +100,45 @@
                COUNT(DISTINCT warehouse_id) AS warehouseCount,
                COUNT(DISTINCT CASE
                    WHEN batch_no IS NOT NULL AND batch_no &lt;&gt; '' THEN batch_no
-               END) AS batchCount
+               END) AS batchCount,
+               COUNT(DISTINCT material_id) AS materialCount,
+               (
+                   SELECT COUNT(*)
+                   FROM erp_material material
+                   LEFT JOIN (
+                       SELECT stock.material_id, SUM(stock.quantity) AS stock_quantity
+                       FROM inv_stock stock
+                       WHERE stock.quantity &lt;&gt; 0
+                       GROUP BY stock.material_id
+                   ) stock_total ON stock_total.material_id = material.id
+                   WHERE material.deleted = 0
+                     AND material.status = 1
+                     AND material.safety_stock &gt; 0
+                     AND COALESCE(stock_total.stock_quantity, 0) &lt;= material.safety_stock
+               ) AS lowStockCount,
+               COALESCE(SUM(CASE WHEN quality_status = 'PENDING' THEN quantity ELSE 0 END), 0)
+                   AS pendingQualityQuantity,
+               COALESCE(SUM(CASE WHEN quality_status = 'BLOCKED' THEN quantity ELSE 0 END), 0)
+                   AS blockedQualityQuantity
         FROM inv_stock
         WHERE quantity &lt;&gt; 0
     </select>
 
+    <select id="unitTotals" resultType="com.feitai.crm.model.inventory.InventoryUnitTotal">
+        SELECT m.unit_code AS unitCode, COALESCE(SUM(s.quantity), 0) AS quantity
+        FROM inv_stock s
+        JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0
+        WHERE s.quantity &lt;&gt; 0
+        GROUP BY m.unit_code
+        ORDER BY m.unit_code
+    </select>
+
     <select id="exactStockForUpdate" resultType="com.feitai.crm.model.inventory.InventoryStockRow">
         SELECT id, quantity, locked_quantity AS lockedQuantity, unit_cost AS unitCost,
-               location_id AS locationId, batch_no AS batchNo
+               location_id AS locationId, batch_no AS batchNo,
+               quality_status AS qualityStatus,
+               quality_reference_type AS qualityReferenceType,
+               quality_reference_id AS qualityReferenceId
         FROM inv_stock
         WHERE material_id = #{materialId} AND warehouse_id = #{warehouseId}
           AND location_id = #{locationId} AND batch_no = #{batchNo}
@@ -110,15 +148,31 @@
     <insert id="insertStock">
         INSERT INTO inv_stock
             (material_id, warehouse_id, location_id, batch_no, quantity, locked_quantity,
-             unit_cost, received_at)
+             unit_cost, quality_status, quality_reference_type, quality_reference_id,
+             quality_updated_at, received_at)
         VALUES (#{materialId}, #{warehouseId}, #{locationId}, #{batchNo}, #{quantity},
-                0, #{unitCost}, CURRENT_TIMESTAMP(3))
+                0, #{unitCost}, #{qualityStatus}, #{qualityReferenceType},
+                #{qualityReferenceId},
+                CASE WHEN #{qualityStatus} = 'AVAILABLE' THEN NULL ELSE CURRENT_TIMESTAMP(3) END,
+                CURRENT_TIMESTAMP(3))
     </insert>
 
     <update id="updateStock">
         UPDATE inv_stock SET quantity = #{quantity}, unit_cost = #{unitCost},
-            received_at = CASE WHEN #{oldQuantity} &lt;= 0 THEN CURRENT_TIMESTAMP(3)
-                               ELSE received_at END
+            received_at = CASE WHEN #{oldQuantity} &lt;= 0
+                               THEN CURRENT_TIMESTAMP(3) ELSE received_at END,
+            quality_status = CASE WHEN #{oldQuantity} &lt;= 0
+                                  THEN #{qualityStatus} ELSE quality_status END,
+            quality_reference_type = CASE WHEN #{oldQuantity} &lt;= 0
+                                          THEN #{qualityReferenceType}
+                                          ELSE quality_reference_type END,
+            quality_reference_id = CASE WHEN #{oldQuantity} &lt;= 0
+                                        THEN #{qualityReferenceId}
+                                        ELSE quality_reference_id END,
+            quality_updated_at = CASE WHEN #{oldQuantity} &lt;= 0
+                                      THEN CASE WHEN #{qualityStatus} = 'AVAILABLE'
+                                                THEN NULL ELSE CURRENT_TIMESTAMP(3) END
+                                      ELSE quality_updated_at END
         WHERE id = #{id}
     </update>
 
@@ -132,9 +186,13 @@
 
     <select id="fifoStockForUpdate" resultType="com.feitai.crm.model.inventory.InventoryStockRow">
         SELECT id, quantity, locked_quantity AS lockedQuantity, unit_cost AS unitCost,
-               location_id AS locationId, batch_no AS batchNo
+               location_id AS locationId, batch_no AS batchNo,
+               quality_status AS qualityStatus,
+               quality_reference_type AS qualityReferenceType,
+               quality_reference_id AS qualityReferenceId
         FROM inv_stock
         WHERE material_id = #{materialId} AND warehouse_id = #{warehouseId}
+          AND quality_status = 'AVAILABLE'
           AND (quantity - locked_quantity) &gt; 0
         ORDER BY COALESCE(received_at, updated_at), id FOR UPDATE
     </select>
@@ -142,11 +200,34 @@
     <select id="materialStock" resultType="com.feitai.crm.model.inventory.MaterialStockView">
         SELECT s.warehouse_id AS warehouseId, w.warehouse_name AS warehouseName,
                s.quantity, s.locked_quantity AS lockedQuantity,
-               (s.quantity - s.locked_quantity) AS availableQuantity,
-               s.location_id AS locationId, s.batch_no AS batchNo, s.received_at AS receivedAt
+               CASE WHEN s.quality_status = 'AVAILABLE'
+                    THEN GREATEST(s.quantity - s.locked_quantity, 0)
+                    ELSE 0 END AS availableQuantity,
+               s.location_id AS locationId, s.batch_no AS batchNo,
+               s.quality_status AS qualityStatus, s.received_at AS receivedAt
         FROM inv_stock s JOIN erp_warehouse w ON w.id = s.warehouse_id
         WHERE s.material_id = #{materialId} AND s.quantity &gt; 0
         ORDER BY s.received_at, s.id
     </select>
+
+    <select id="stockByIdForUpdate" resultType="com.feitai.crm.model.inventory.InventoryStockRow">
+        SELECT id, quantity, locked_quantity AS lockedQuantity, unit_cost AS unitCost,
+               location_id AS locationId, batch_no AS batchNo,
+               quality_status AS qualityStatus,
+               quality_reference_type AS qualityReferenceType,
+               quality_reference_id AS qualityReferenceId
+        FROM inv_stock
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <update id="updateQualityStatus">
+        UPDATE inv_stock
+        SET quality_status = #{qualityStatus},
+            quality_reference_type = #{qualityReferenceType},
+            quality_reference_id = #{qualityReferenceId},
+            quality_updated_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+    </update>
 
 </mapper>

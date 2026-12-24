@@ -10,6 +10,9 @@ import com.feitai.crm.model.quality.QualityInspectionDetail;
 import com.feitai.crm.model.quality.QualityInspectionItem;
 import com.feitai.crm.model.quality.QualityInspectionLock;
 import com.feitai.crm.model.quality.QualityInspectionView;
+import com.feitai.crm.model.quality.QualityPlan;
+import com.feitai.crm.model.quality.QualityPlanItem;
+import com.feitai.crm.model.quality.QualitySample;
 import com.feitai.crm.model.quality.QualitySourceOption;
 import com.feitai.crm.model.quality.QualityStandardItem;
 import com.feitai.crm.model.quality.QualitySummary;
@@ -50,10 +53,58 @@ public interface QualityMapper {
             @Param("stage") String stage,
             @Param("id") Long id);
 
+    int unreleasedOqcDeliveryItemCount(@Param("deliveryId") Long deliveryId);
+
     List<QualityStandardItem> standards(
             @Param("stage") String stage,
             @Param("process") String process,
             @Param("activeOnly") boolean activeOnly);
+
+    List<QualityPlan> plans(
+            @Param("stage") String stage,
+            @Param("status") String status);
+
+    QualityPlan planById(@Param("id") Long id);
+
+    QualityPlan matchedPlan(
+            @Param("stage") String stage,
+            @Param("materialCode") String materialCode,
+            @Param("productModel") String productModel,
+            @Param("customerCode") String customerCode,
+            @Param("supplierCode") String supplierCode,
+            @Param("process") String process);
+
+    List<QualityPlanItem> planItems(@Param("planId") Long planId);
+
+    Integer nextPlanVersion(@Param("planCode") String planCode);
+
+    int countPlanCodeVersion(
+            @Param("planCode") String planCode,
+            @Param("excludedId") Long excludedId);
+
+    void insertPlan(
+            @Param("plan") QualityPlan plan,
+            @Param("actor") String actor);
+
+    void updatePlan(
+            @Param("plan") QualityPlan plan,
+            @Param("actor") String actor);
+
+    void deletePlanItems(@Param("planId") Long planId);
+
+    void insertPlanItem(
+            @Param("planId") Long planId,
+            @Param("item") QualityPlanItem item,
+            @Param("actor") String actor);
+
+    void activatePlan(
+            @Param("id") Long id,
+            @Param("planCode") String planCode,
+            @Param("actor") String actor);
+
+    void retirePlan(
+            @Param("id") Long id,
+            @Param("actor") String actor);
 
     QualityStandardItem standardById(@Param("id") Long id);
 
@@ -106,6 +157,12 @@ public interface QualityMapper {
             @Param("standard") QualityStandardItem standard,
             @Param("actor") String actor);
 
+    void insertPlanInspectionItem(
+            @Param("stage") String stage,
+            @Param("mainId") Long mainId,
+            @Param("item") QualityPlanItem item,
+            @Param("actor") String actor);
+
     void updateInspectionStatus(
             @Param("stage") String stage,
             @Param("id") Long id,
@@ -115,6 +172,30 @@ public interface QualityMapper {
     void judgeItem(
             @Param("stage") String stage,
             @Param("item") QualityInspectionItem item,
+            @Param("actor") String actor);
+
+    List<QualitySample> samples(
+            @Param("stage") String stage,
+            @Param("mainId") Long mainId);
+
+    List<QualitySample> itemSamples(
+            @Param("stage") String stage,
+            @Param("inspectionItemId") Long inspectionItemId);
+
+    void upsertSample(
+            @Param("stage") String stage,
+            @Param("mainId") Long mainId,
+            @Param("inspectionItemId") Long inspectionItemId,
+            @Param("sample") QualitySample sample,
+            @Param("actor") String actor);
+
+    void updateItemFromSamples(
+            @Param("stage") String stage,
+            @Param("itemId") Long itemId,
+            @Param("judgeResult") String judgeResult,
+            @Param("measuredValue") String measuredValue,
+            @Param("defectCode") String defectCode,
+            @Param("defectQty") java.math.BigDecimal defectQty,
             @Param("actor") String actor);
 
     QualityDefectInfo defectInfo(@Param("defectCode") String defectCode);

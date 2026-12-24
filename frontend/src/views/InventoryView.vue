@@ -3,7 +3,14 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import TablePagination from '../components/TablePagination.vue'
-import { materialName, money, pageFrom, quantity } from '../utils/erp'
+import {
+  formatDateTime,
+  inventoryActionLabel,
+  materialName,
+  money,
+  pageFrom,
+  quantity,
+} from '../utils/erp'
 
 const loading = ref(false)
 const activeTab = ref('balances')
@@ -80,8 +87,8 @@ function stockNumber(row, keys) {
   return 0
 }
 
-function actionLabel(row) {
-  return row.bizTypeName || row.bizType || row.changeType || '库存变动'
+function logQuantity(row) {
+  return Number(row.quantityChange ?? row.quantity ?? row.changeQuantity ?? 0)
 }
 
 onMounted(load)
@@ -100,14 +107,14 @@ onMounted(load)
 
     <section class="erp-summary-grid">
       <article class="erp-summary-card">
-        <span>库存总量</span>
-        <strong>{{ quantity(summary.totalQuantity) }}</strong>
-        <small>跨物料、仓库汇总</small>
-      </article>
-      <article class="erp-summary-card">
         <span>库存金额</span>
         <strong>¥ {{ money(summary.totalValue) }}</strong>
-        <small>按当前成本口径估算</small>
+        <small>按当前库存成本估算</small>
+      </article>
+      <article class="erp-summary-card">
+        <span>库存品种</span>
+        <strong>{{ summary.materialCount || 0 }}</strong>
+        <small>{{ summary.batchCount || 0 }} 个批次库存明细</small>
       </article>
       <article class="erp-summary-card">
         <span>有库存仓库</span>
@@ -115,11 +122,23 @@ onMounted(load)
         <small>参与当前库存的仓库</small>
       </article>
       <article class="erp-summary-card">
-        <span>批次数量</span>
-        <strong>{{ summary.batchCount || 0 }}</strong>
-        <small>有批次库存的明细</small>
+        <span>低库存品种</span>
+        <strong>{{ summary.lowStockCount || 0 }}</strong>
+        <small>当前数量不高于安全库存</small>
       </article>
     </section>
+
+    <div v-if="summary.unitTotals?.length" class="unit-total-strip">
+      <strong>当前库存数量（按单位）</strong>
+      <span
+        v-for="item in summary.unitTotals"
+        :key="item.unitCode"
+        class="unit-total-chip"
+      >
+        <b>{{ item.unitCode || '—' }}</b>
+        {{ quantity(item.quantity) }}
+      </span>
+    </div>
 
     <section class="panel erp-panel">
       <el-tabs v-model="activeTab" class="erp-tabs">
@@ -164,6 +183,9 @@ onMounted(load)
           <el-table-column label="批次" width="130">
             <template #default="{ row }">{{ row.batchNo || row.batch || '—' }}</template>
           </el-table-column>
+          <el-table-column label="单位" width="76" align="center">
+            <template #default="{ row }">{{ row.unitCode || '—' }}</template>
+          </el-table-column>
           <el-table-column label="在库数量" width="120" align="right">
             <template #default="{ row }">
               <strong>{{ quantity(stockNumber(row, ['quantity', 'stockQuantity', 'onHandQuantity'])) }}</strong>
@@ -199,12 +221,14 @@ onMounted(load)
         <el-table v-else :data="logs">
           <el-table-column label="发生时间" width="165">
             <template #default="{ row }">
-              {{ row.bizTime || row.occurredAt || row.createdAt || '—' }}
+              <span style="white-space: nowrap">
+                {{ formatDateTime(row.bizTime || row.occurredAt || row.createdAt) }}
+              </span>
             </template>
           </el-table-column>
           <el-table-column label="业务类型" width="110">
             <template #default="{ row }">
-              <el-tag size="small" effect="plain">{{ actionLabel(row) }}</el-tag>
+              <el-tag size="small" effect="plain">{{ inventoryActionLabel(row) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="业务单号" min-width="150">
@@ -218,16 +242,21 @@ onMounted(load)
           <el-table-column label="仓库" min-width="120">
             <template #default="{ row }">{{ row.warehouseName || '—' }}</template>
           </el-table-column>
+          <el-table-column label="单位" width="76" align="center">
+            <template #default="{ row }">{{ row.unitCode || '—' }}</template>
+          </el-table-column>
           <el-table-column label="变动数量" width="110" align="right">
             <template #default="{ row }">
-              <strong :class="{ 'text-success': Number(row.quantity || row.changeQuantity) >= 0 }">
-                {{ Number(row.quantity || row.changeQuantity || 0) > 0 ? '+' : '' }}
-                {{ quantity(row.quantity ?? row.changeQuantity) }}
+              <strong :class="logQuantity(row) >= 0 ? 'text-success' : 'text-danger'">
+                {{ logQuantity(row) > 0 ? '+' : '' }}
+                {{ quantity(logQuantity(row)) }}
               </strong>
             </template>
           </el-table-column>
           <el-table-column label="结存" width="100" align="right">
-            <template #default="{ row }">{{ quantity(row.stockAfter ?? row.balanceQuantity) }}</template>
+            <template #default="{ row }">
+              {{ quantity(row.balanceAfter ?? row.stockAfter ?? row.balanceQuantity) }}
+            </template>
           </el-table-column>
           <el-table-column prop="remark" label="备注" min-width="150" />
         </el-table>
@@ -245,5 +274,9 @@ onMounted(load)
 <style scoped>
 .text-success {
   color: #18835b;
+}
+
+.text-danger {
+  color: #c45656;
 }
 </style>

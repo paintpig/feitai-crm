@@ -34,5 +34,8 @@ public class InventoryStockView {
     private BigDecimal stockAmount;
     private BigDecimal safetyStock;
     private Integer belowSafety;
+    private String qualityStatus;
+    private String qualityReferenceType;
+    private Long qualityReferenceId;
     private Timestamp updatedAt;
 }

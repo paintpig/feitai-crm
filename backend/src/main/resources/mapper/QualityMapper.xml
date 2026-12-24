@@ -14,6 +14,7 @@
                m.material_batch AS batchNo, m.arrival_qty AS batchQty,
                m.sample_qty AS sampleQty, m.inspector_code AS inspectorCode,
                m.conclusion, m.order_status AS status, m.release_flag AS releaseFlag,
+               m.plan_code AS planCode, m.plan_version AS planVersion,
                COALESCE(s.item_count, 0) AS itemCount,
                COALESCE(s.judged_count, 0) AS judgedCount,
                COALESCE(s.ng_count, 0) AS ngCount, m.created_at AS createdAt
@@ -29,6 +30,7 @@
         SELECT m.ipqc_id, 'IPQC', m.ipqc_no, m.patrol_date, m.work_main_no,
                '生产部', m.product_model, NULL, m.batch_qty, m.sample_qty,
                m.inspector_code, m.conclusion, m.order_status, 0,
+               m.plan_code, m.plan_version,
                COALESCE(s.item_count, 0), COALESCE(s.judged_count, 0),
                COALESCE(s.ng_count, 0), m.created_at
         FROM qc_ipqc_main m
@@ -42,7 +44,8 @@
         UNION ALL
         SELECT m.fqc_id, 'FQC', m.fqc_no, m.inspect_date, m.work_main_no,
                '生产部', m.product_model, NULL, m.batch_qty, m.sample_qty,
-               m.inspector_code, m.conclusion, m.order_status, 0,
+               m.inspector_code, m.conclusion, m.order_status, m.release_flag,
+               m.plan_code, m.plan_version,
                COALESCE(s.item_count, 0), COALESCE(s.judged_count, 0),
                COALESCE(s.ng_count, 0), m.created_at
         FROM qc_fqc_main m
@@ -57,7 +60,8 @@
         SELECT m.oqc_id, 'OQC', m.oqc_no, m.inspect_date,
                COALESCE(m.delivery_no, m.so_no), m.customer_name, m.product_model,
                NULL, m.ship_qty, m.sample_qty, m.inspector_code, m.conclusion,
-               m.order_status, 0, COALESCE(s.item_count, 0),
+               m.order_status, m.release_flag, m.plan_code, m.plan_version,
+               COALESCE(s.item_count, 0),
                COALESCE(s.judged_count, 0), COALESCE(s.ng_count, 0), m.created_at
         FROM qc_oqc_main m
         LEFT JOIN (
@@ -188,6 +192,8 @@
                m.sample_qty AS sampleQty, m.inspector_code AS inspectorCode,
                m.conclusion, m.order_status AS status, m.release_flag AS releaseFlag,
                <include refid="detailMetrics"/>, m.created_at AS createdAt,
+               m.plan_id AS planId, m.plan_code AS planCode,
+               m.plan_name AS planName, m.plan_version AS planVersion,
                m.receipt_id AS sourceId, m.source_item_id AS sourceItemId,
                NULL AS process, NULL AS shift, NULL AS machineNo, NULL AS workOrderNo,
                m.po_no AS poNo, m.receipt_no AS receiptNo, NULL AS deliveryNo, NULL AS soNo,
@@ -214,6 +220,8 @@
                m.inspector_code AS inspectorCode, m.conclusion,
                m.order_status AS status, 0 AS releaseFlag,
                <include refid="detailMetrics"/>, m.created_at AS createdAt,
+               m.plan_id AS planId, m.plan_code AS planCode,
+               m.plan_name AS planName, m.plan_version AS planVersion,
                m.work_order_id AS sourceId, NULL AS sourceItemId,
                m.process, m.shift, m.machine_no AS machineNo, m.work_main_no AS workOrderNo,
                NULL AS poNo, NULL AS receiptNo, NULL AS deliveryNo, NULL AS soNo,
@@ -235,11 +243,14 @@
         SELECT m.fqc_id AS id, 'FQC' AS stage, m.fqc_no AS inspectionNo,
                m.inspect_date AS inspectionDate, m.work_main_no AS sourceNo,
                '生产部' AS partnerName, m.product_model AS materialProduct,
-               NULL AS batchNo, m.batch_qty AS batchQty, m.sample_qty AS sampleQty,
+               m.material_batch AS batchNo,
+               m.batch_qty AS batchQty, m.sample_qty AS sampleQty,
                m.inspector_code AS inspectorCode, m.conclusion,
-               m.order_status AS status, 0 AS releaseFlag,
+               m.order_status AS status, m.release_flag AS releaseFlag,
                <include refid="detailMetrics"/>, m.created_at AS createdAt,
-               m.work_order_id AS sourceId, NULL AS sourceItemId,
+               m.plan_id AS planId, m.plan_code AS planCode,
+               m.plan_name AS planName, m.plan_version AS planVersion,
+               m.work_order_id AS sourceId, m.source_item_id AS sourceItemId,
                NULL AS process, NULL AS shift, NULL AS machineNo,
                m.work_main_no AS workOrderNo, NULL AS poNo, NULL AS receiptNo,
                NULL AS deliveryNo, NULL AS soNo, NULL AS supplierCode,
@@ -264,8 +275,10 @@
                m.customer_name AS partnerName, m.product_model AS materialProduct,
                NULL AS batchNo, m.ship_qty AS batchQty, m.sample_qty AS sampleQty,
                m.inspector_code AS inspectorCode, m.conclusion,
-               m.order_status AS status, 0 AS releaseFlag,
+               m.order_status AS status, m.release_flag AS releaseFlag,
                <include refid="detailMetrics"/>, m.created_at AS createdAt,
+               m.plan_id AS planId, m.plan_code AS planCode,
+               m.plan_name AS planName, m.plan_version AS planVersion,
                m.delivery_id AS sourceId, m.source_item_id AS sourceItemId,
                NULL AS process, NULL AS shift, NULL AS machineNo, NULL AS workOrderNo,
                NULL AS poNo, NULL AS receiptNo, m.delivery_no AS deliveryNo,
@@ -287,40 +300,64 @@
     <select id="inspectionItems" resultType="com.feitai.crm.model.quality.QualityInspectionItem">
         <choose>
             <when test="stage == 'IQC'">
-                SELECT id, item_code AS itemCode, item_name AS itemName,
-                       standard_req AS standardReq, method_tool AS methodTool,
-                       measured_value AS measuredValue, judge_level AS judgeLevel,
-                       judge_result AS judgeResult, defect_code AS defectCode,
-                       defect_qty AS defectQty, disposal, remark
-                FROM qc_iqc_item
-                WHERE iqc_id = #{mainId} AND is_deleted = 0
+                SELECT i.id, i.item_code AS itemCode, i.plan_item_id AS planItemId,
+                       i.item_name AS itemName, i.standard_req AS standardReq,
+                       i.method_tool AS methodTool, i.value_type AS valueType,
+                       i.lower_limit AS lowerLimit, i.upper_limit AS upperLimit,
+                       i.target_value AS targetValue, i.unit, i.sample_count AS sampleCount,
+                       (SELECT COUNT(*) FROM qc_sample s
+                        WHERE s.stage = 'IQC' AND s.inspection_item_id = i.id
+                          AND s.is_deleted = 0) AS sampleCountSaved,
+                       i.measured_value AS measuredValue, i.judge_level AS judgeLevel,
+                       i.judge_result AS judgeResult, i.defect_code AS defectCode,
+                       i.defect_qty AS defectQty, i.disposal, i.remark
+                FROM qc_iqc_item i
+                WHERE i.iqc_id = #{mainId} AND i.is_deleted = 0
             </when>
             <when test="stage == 'IPQC'">
-                SELECT id, item_code AS itemCode, item_name AS itemName,
-                       standard_req AS standardReq, method_tool AS methodTool,
-                       measured_value AS measuredValue, judge_level AS judgeLevel,
-                       judge_result AS judgeResult, defect_code AS defectCode,
-                       defect_qty AS defectQty, disposal, remark
-                FROM qc_ipqc_item
-                WHERE ipqc_id = #{mainId} AND is_deleted = 0
+                SELECT i.id, i.item_code AS itemCode, i.plan_item_id AS planItemId,
+                       i.item_name AS itemName, i.standard_req AS standardReq,
+                       i.method_tool AS methodTool, i.value_type AS valueType,
+                       i.lower_limit AS lowerLimit, i.upper_limit AS upperLimit,
+                       i.target_value AS targetValue, i.unit, i.sample_count AS sampleCount,
+                       (SELECT COUNT(*) FROM qc_sample s
+                        WHERE s.stage = 'IPQC' AND s.inspection_item_id = i.id
+                          AND s.is_deleted = 0) AS sampleCountSaved,
+                       i.measured_value AS measuredValue, i.judge_level AS judgeLevel,
+                       i.judge_result AS judgeResult, i.defect_code AS defectCode,
+                       i.defect_qty AS defectQty, i.disposal, i.remark
+                FROM qc_ipqc_item i
+                WHERE i.ipqc_id = #{mainId} AND i.is_deleted = 0
             </when>
             <when test="stage == 'FQC'">
-                SELECT id, item_code AS itemCode, item_name AS itemName,
-                       standard_req AS standardReq, method_tool AS methodTool,
-                       measured_value AS measuredValue, judge_level AS judgeLevel,
-                       judge_result AS judgeResult, defect_code AS defectCode,
-                       defect_qty AS defectQty, disposal, remark
-                FROM qc_fqc_item
-                WHERE fqc_id = #{mainId} AND is_deleted = 0
+                SELECT i.id, i.item_code AS itemCode, i.plan_item_id AS planItemId,
+                       i.item_name AS itemName, i.standard_req AS standardReq,
+                       i.method_tool AS methodTool, i.value_type AS valueType,
+                       i.lower_limit AS lowerLimit, i.upper_limit AS upperLimit,
+                       i.target_value AS targetValue, i.unit, i.sample_count AS sampleCount,
+                       (SELECT COUNT(*) FROM qc_sample s
+                        WHERE s.stage = 'FQC' AND s.inspection_item_id = i.id
+                          AND s.is_deleted = 0) AS sampleCountSaved,
+                       i.measured_value AS measuredValue, i.judge_level AS judgeLevel,
+                       i.judge_result AS judgeResult, i.defect_code AS defectCode,
+                       i.defect_qty AS defectQty, i.disposal, i.remark
+                FROM qc_fqc_item i
+                WHERE i.fqc_id = #{mainId} AND i.is_deleted = 0
             </when>
             <otherwise>
-                SELECT id, item_code AS itemCode, item_name AS itemName,
-                       standard_req AS standardReq, method_tool AS methodTool,
-                       measured_value AS measuredValue, judge_level AS judgeLevel,
-                       judge_result AS judgeResult, defect_code AS defectCode,
-                       defect_qty AS defectQty, disposal, remark
-                FROM qc_oqc_item
-                WHERE oqc_id = #{mainId} AND is_deleted = 0
+                SELECT i.id, i.item_code AS itemCode, i.plan_item_id AS planItemId,
+                       i.item_name AS itemName, i.standard_req AS standardReq,
+                       i.method_tool AS methodTool, i.value_type AS valueType,
+                       i.lower_limit AS lowerLimit, i.upper_limit AS upperLimit,
+                       i.target_value AS targetValue, i.unit, i.sample_count AS sampleCount,
+                       (SELECT COUNT(*) FROM qc_sample s
+                        WHERE s.stage = 'OQC' AND s.inspection_item_id = i.id
+                          AND s.is_deleted = 0) AS sampleCountSaved,
+                       i.measured_value AS measuredValue, i.judge_level AS judgeLevel,
+                       i.judge_result AS judgeResult, i.defect_code AS defectCode,
+                       i.defect_qty AS defectQty, i.disposal, i.remark
+                FROM qc_oqc_item i
+                WHERE i.oqc_id = #{mainId} AND i.is_deleted = 0
             </otherwise>
         </choose>
         ORDER BY id
@@ -330,6 +367,7 @@
         <choose>
             <when test="stage == 'IQC'">
                 SELECT iqc_id AS id, 'IQC' AS stage, iqc_no AS inspectionNo,
+                       receipt_no AS sourceNo, source_item_id AS sourceItemId,
                        order_status AS status, conclusion,
                        CONCAT(COALESCE(material_code, ''), ' ', COALESCE(material_name, ''))
                            AS productModel,
@@ -338,23 +376,41 @@
             </when>
             <when test="stage == 'IPQC'">
                 SELECT ipqc_id AS id, 'IPQC' AS stage, ipqc_no AS inspectionNo,
+                       work_main_no AS sourceNo, NULL AS sourceItemId,
                        order_status AS status, conclusion, product_model AS productModel,
                        NULL AS materialBatch
                 FROM qc_ipqc_main WHERE ipqc_id = #{id} AND is_deleted = 0 FOR UPDATE
             </when>
             <when test="stage == 'FQC'">
                 SELECT fqc_id AS id, 'FQC' AS stage, fqc_no AS inspectionNo,
+                       work_main_no AS sourceNo, source_item_id AS sourceItemId,
                        order_status AS status, conclusion, product_model AS productModel,
-                       NULL AS materialBatch
+                       material_batch AS materialBatch
                 FROM qc_fqc_main WHERE fqc_id = #{id} AND is_deleted = 0 FOR UPDATE
             </when>
             <otherwise>
                 SELECT oqc_id AS id, 'OQC' AS stage, oqc_no AS inspectionNo,
+                       delivery_no AS sourceNo, source_item_id AS sourceItemId,
                        order_status AS status, conclusion, product_model AS productModel,
                        NULL AS materialBatch
                 FROM qc_oqc_main WHERE oqc_id = #{id} AND is_deleted = 0 FOR UPDATE
             </otherwise>
         </choose>
+    </select>
+
+    <select id="unreleasedOqcDeliveryItemCount" resultType="int">
+        SELECT COUNT(*)
+        FROM sal_delivery_item i
+        WHERE i.delivery_id = #{deliveryId}
+          AND COALESCE((
+              SELECT SUM(m.ship_qty)
+              FROM qc_oqc_main m
+              WHERE m.delivery_id = #{deliveryId}
+                AND m.source_item_id = i.id
+                AND m.release_flag = 1
+                AND m.order_status = '已审核'
+                AND m.is_deleted = 0
+          ), 0) &lt; i.quantity
     </select>
 
     <select id="standards" resultType="com.feitai.crm.model.quality.QualityStandardItem">
@@ -385,6 +441,223 @@
                status, remark
         FROM bas_qc_item WHERE item_id = #{id} AND is_deleted = 0
     </select>
+
+    <select id="plans" resultType="com.feitai.crm.model.quality.QualityPlan">
+        SELECT plan_id AS id, plan_code AS planCode, plan_name AS planName,
+               version_no AS versionNo, stage, material_code AS materialCode,
+               product_model AS productModel, supplier_code AS supplierCode,
+               customer_code AS customerCode, process, sample_plan AS samplePlan,
+               aql_plan AS aqlPlan, frequency, status, is_current AS current,
+               effective_from AS effectiveFrom, effective_to AS effectiveTo, remark
+        FROM qc_plan
+        WHERE is_deleted = 0
+        <if test="stage != null and stage != ''">
+            AND stage = #{stage}
+        </if>
+        <if test="status != null and status != ''">
+            AND status = #{status}
+        </if>
+        ORDER BY stage, plan_code, version_no DESC
+    </select>
+
+    <select id="planById" resultType="com.feitai.crm.model.quality.QualityPlan">
+        SELECT plan_id AS id, plan_code AS planCode, plan_name AS planName,
+               version_no AS versionNo, stage, material_code AS materialCode,
+               product_model AS productModel, supplier_code AS supplierCode,
+               customer_code AS customerCode, process, sample_plan AS samplePlan,
+               aql_plan AS aqlPlan, frequency, status, is_current AS current,
+               effective_from AS effectiveFrom, effective_to AS effectiveTo, remark
+        FROM qc_plan
+        WHERE plan_id = #{id} AND is_deleted = 0
+    </select>
+
+    <select id="matchedPlan" resultType="com.feitai.crm.model.quality.QualityPlan">
+        SELECT p.plan_id AS id, p.plan_code AS planCode, p.plan_name AS planName,
+               p.version_no AS versionNo, p.stage, p.material_code AS materialCode,
+               p.product_model AS productModel, p.supplier_code AS supplierCode,
+               p.customer_code AS customerCode, p.process, p.sample_plan AS samplePlan,
+               p.aql_plan AS aqlPlan, p.frequency, p.status, p.is_current AS current,
+               p.effective_from AS effectiveFrom, p.effective_to AS effectiveTo, p.remark
+        FROM qc_plan p
+        WHERE p.stage = #{stage}
+          AND p.status = 'ACTIVE'
+          AND p.is_current = 1
+          AND p.is_deleted = 0
+          AND (p.effective_from IS NULL OR p.effective_from &lt;= CURRENT_DATE)
+          AND (p.effective_to IS NULL OR p.effective_to &gt;= CURRENT_DATE)
+          AND (
+              p.material_code IS NULL OR p.material_code = ''
+              OR (#{materialCode} IS NOT NULL AND p.material_code = #{materialCode})
+          )
+          AND (
+              p.product_model IS NULL OR p.product_model = ''
+              OR (#{productModel} IS NOT NULL AND p.product_model = #{productModel})
+          )
+          AND (
+              p.supplier_code IS NULL OR p.supplier_code = ''
+              OR (#{supplierCode} IS NOT NULL AND p.supplier_code = #{supplierCode})
+          )
+          AND (
+              p.customer_code IS NULL OR p.customer_code = ''
+              OR (#{customerCode} IS NOT NULL AND p.customer_code = #{customerCode})
+          )
+          AND (
+              p.process IS NULL OR p.process = ''
+              OR (#{process} IS NOT NULL AND p.process = #{process})
+          )
+        ORDER BY
+            ((CASE WHEN p.material_code IS NOT NULL AND p.material_code != '' THEN 1 ELSE 0 END) +
+             (CASE WHEN p.product_model IS NOT NULL AND p.product_model != '' THEN 1 ELSE 0 END) +
+             (CASE WHEN p.supplier_code IS NOT NULL AND p.supplier_code != '' THEN 1 ELSE 0 END) +
+             (CASE WHEN p.customer_code IS NOT NULL AND p.customer_code != '' THEN 1 ELSE 0 END) +
+             (CASE WHEN p.process IS NOT NULL AND p.process != '' THEN 1 ELSE 0 END)) DESC,
+            p.version_no DESC,
+            p.plan_id DESC
+        LIMIT 1
+    </select>
+
+    <select id="planItems" resultType="com.feitai.crm.model.quality.QualityPlanItem">
+        SELECT plan_item_id AS id, plan_id AS planId, item_code AS itemCode,
+               item_name AS itemName, method_tool AS methodTool,
+               standard_req AS standardReq, value_type AS valueType,
+               lower_limit AS lowerLimit, upper_limit AS upperLimit,
+               target_value AS targetValue, unit, sample_count AS sampleCount,
+               judge_level AS judgeLevel, aql_plan AS aqlPlan, frequency,
+               sort_no AS sortNo, status, remark
+        FROM qc_plan_item
+        WHERE plan_id = #{planId} AND is_deleted = 0
+        ORDER BY sort_no, plan_item_id
+    </select>
+
+    <select id="nextPlanVersion" resultType="java.lang.Integer">
+        SELECT COALESCE(MAX(version_no), 0) + 1
+        FROM qc_plan
+        WHERE plan_code = #{planCode}
+    </select>
+
+    <select id="countPlanCodeVersion" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM qc_plan
+        WHERE plan_code = #{planCode} AND is_deleted = 0
+        <if test="excludedId != null">
+            AND plan_id &lt;&gt; #{excludedId}
+        </if>
+    </select>
+
+    <insert id="insertPlan" useGeneratedKeys="true" keyProperty="plan.id">
+        INSERT INTO qc_plan
+            (plan_code, plan_name, version_no, stage, material_code, product_model,
+             supplier_code, customer_code, process, sample_plan, aql_plan, frequency,
+             status, is_current, effective_from, effective_to, created_by, remark)
+        VALUES
+            (#{plan.planCode}, #{plan.planName}, #{plan.versionNo}, #{plan.stage},
+             #{plan.materialCode}, #{plan.productModel}, #{plan.supplierCode},
+             #{plan.customerCode}, #{plan.process}, #{plan.samplePlan}, #{plan.aqlPlan},
+             #{plan.frequency}, 'DRAFT', 0, #{plan.effectiveFrom}, #{plan.effectiveTo},
+             #{actor}, #{plan.remark})
+    </insert>
+
+    <insert id="insertPlanInspectionItem">
+        <choose>
+            <when test="stage == 'IQC'">
+                INSERT INTO qc_iqc_item
+                    (iqc_id, item_code, plan_item_id, item_name, standard_req, method_tool,
+                     value_type, lower_limit, upper_limit, target_value, unit, sample_count,
+                     judge_level, defect_qty, created_by, remark)
+                VALUES
+                    (#{mainId}, #{item.itemCode}, #{item.id}, #{item.itemName},
+                     #{item.standardReq}, #{item.methodTool}, #{item.valueType},
+                     #{item.lowerLimit}, #{item.upperLimit}, #{item.targetValue},
+                     #{item.unit}, #{item.sampleCount}, #{item.judgeLevel}, 0,
+                     #{actor}, #{item.remark})
+            </when>
+            <when test="stage == 'IPQC'">
+                INSERT INTO qc_ipqc_item
+                    (ipqc_id, item_code, plan_item_id, item_name, standard_req, method_tool,
+                     value_type, lower_limit, upper_limit, target_value, unit, sample_count,
+                     judge_level, defect_qty, created_by, remark)
+                VALUES
+                    (#{mainId}, #{item.itemCode}, #{item.id}, #{item.itemName},
+                     #{item.standardReq}, #{item.methodTool}, #{item.valueType},
+                     #{item.lowerLimit}, #{item.upperLimit}, #{item.targetValue},
+                     #{item.unit}, #{item.sampleCount}, #{item.judgeLevel}, 0,
+                     #{actor}, #{item.remark})
+            </when>
+            <when test="stage == 'FQC'">
+                INSERT INTO qc_fqc_item
+                    (fqc_id, item_code, plan_item_id, item_name, standard_req, method_tool,
+                     value_type, lower_limit, upper_limit, target_value, unit, sample_count,
+                     judge_level, defect_qty, created_by, remark)
+                VALUES
+                    (#{mainId}, #{item.itemCode}, #{item.id}, #{item.itemName},
+                     #{item.standardReq}, #{item.methodTool}, #{item.valueType},
+                     #{item.lowerLimit}, #{item.upperLimit}, #{item.targetValue},
+                     #{item.unit}, #{item.sampleCount}, #{item.judgeLevel}, 0,
+                     #{actor}, #{item.remark})
+            </when>
+            <otherwise>
+                INSERT INTO qc_oqc_item
+                    (oqc_id, item_code, plan_item_id, item_name, standard_req, method_tool,
+                     value_type, lower_limit, upper_limit, target_value, unit, sample_count,
+                     judge_level, defect_qty, created_by, remark)
+                VALUES
+                    (#{mainId}, #{item.itemCode}, #{item.id}, #{item.itemName},
+                     #{item.standardReq}, #{item.methodTool}, #{item.valueType},
+                     #{item.lowerLimit}, #{item.upperLimit}, #{item.targetValue},
+                     #{item.unit}, #{item.sampleCount}, #{item.judgeLevel}, 0,
+                     #{actor}, #{item.remark})
+            </otherwise>
+        </choose>
+    </insert>
+
+    <update id="updatePlan">
+        UPDATE qc_plan
+        SET plan_code = #{plan.planCode}, plan_name = #{plan.planName},
+            stage = #{plan.stage}, material_code = #{plan.materialCode},
+            product_model = #{plan.productModel}, supplier_code = #{plan.supplierCode},
+            customer_code = #{plan.customerCode}, process = #{plan.process},
+            sample_plan = #{plan.samplePlan}, aql_plan = #{plan.aqlPlan},
+            frequency = #{plan.frequency}, effective_from = #{plan.effectiveFrom},
+            effective_to = #{plan.effectiveTo}, remark = #{plan.remark},
+            updated_by = #{actor}
+        WHERE plan_id = #{plan.id} AND status = 'DRAFT' AND is_deleted = 0
+    </update>
+
+    <update id="deletePlanItems">
+        UPDATE qc_plan_item
+        SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP
+        WHERE plan_id = #{planId} AND is_deleted = 0
+    </update>
+
+    <insert id="insertPlanItem">
+        INSERT INTO qc_plan_item
+            (plan_id, item_code, item_name, method_tool, standard_req, value_type,
+             lower_limit, upper_limit, target_value, unit, sample_count, judge_level,
+             aql_plan, frequency, sort_no, status, created_by, remark)
+        VALUES
+            (#{planId}, #{item.itemCode}, #{item.itemName}, #{item.methodTool},
+             #{item.standardReq}, #{item.valueType}, #{item.lowerLimit},
+             #{item.upperLimit}, #{item.targetValue}, #{item.unit},
+             #{item.sampleCount}, #{item.judgeLevel}, #{item.aqlPlan},
+             #{item.frequency}, #{item.sortNo}, #{item.status}, #{actor}, #{item.remark})
+    </insert>
+
+    <update id="activatePlan">
+        UPDATE qc_plan
+        SET status = CASE
+                WHEN plan_id = #{id} THEN 'ACTIVE'
+                WHEN status = 'ACTIVE' THEN 'RETIRED'
+                ELSE status
+            END,
+            is_current = CASE WHEN plan_id = #{id} THEN 1 ELSE 0 END,
+            updated_by = #{actor}
+        WHERE plan_code = #{planCode} AND is_deleted = 0
+    </update>
+
+    <update id="retirePlan">
+        UPDATE qc_plan
+        SET status = 'RETIRED', is_current = 0, updated_by = #{actor}
+        WHERE plan_id = #{id} AND is_deleted = 0
+    </update>
 
     <select id="countStandardCode" resultType="java.lang.Integer">
         SELECT COUNT(*) FROM bas_qc_item
@@ -476,7 +749,7 @@
                        r.receipt_date AS businessDate
                 FROM pur_receipt_item i
                 JOIN pur_receipt r ON r.id = i.receipt_id
-                    AND r.status IN ('DRAFT', 'POSTED')
+                    AND r.status = 'POSTED'
                 JOIN pur_order o ON o.id = r.order_id
                 JOIN erp_supplier s ON s.id = r.supplier_id
                 JOIN erp_material m ON m.id = i.material_id
@@ -490,28 +763,59 @@
                 ORDER BY r.id DESC, i.id
                 LIMIT 100
             </when>
-            <when test="stage == 'IPQC' or stage == 'FQC'">
+            <when test="stage == 'IPQC'">
                 SELECT w.id, w.id AS sourceId, w.work_order_no AS sourceNo,
                        NULL AS parentNo,
                        w.status AS sourceStatus, NULL AS partnerCode,
                        '生产部' AS partnerName,
                        m.material_code AS itemCode, m.material_name AS itemName,
                        m.specification, NULL AS batchNo,
-                       CASE WHEN #{stage} = 'FQC'
-                            THEN w.completed_quantity ELSE w.planned_quantity END AS quantity,
+                       w.planned_quantity AS quantity,
                        w.start_date AS businessDate
                 FROM mo_work_order w
                 JOIN erp_material m ON m.id = w.product_id
                 WHERE w.status IN ('RELEASED', 'IN_PROGRESS', 'COMPLETED')
-                <if test="stage == 'FQC'">
-                    AND w.status = 'COMPLETED'
-                </if>
                 <if test="keyword != null and keyword != ''">
                     AND (w.work_order_no LIKE CONCAT('%', #{keyword}, '%')
                          OR m.material_code LIKE CONCAT('%', #{keyword}, '%')
                          OR m.material_name LIKE CONCAT('%', #{keyword}, '%'))
                 </if>
                 ORDER BY w.id DESC
+                LIMIT 100
+            </when>
+            <when test="stage == 'FQC'">
+                SELECT f.id, f.work_order_id AS sourceId,
+                       w.work_order_no AS sourceNo, w.work_order_no AS parentNo,
+                       f.status AS sourceStatus, NULL AS partnerCode,
+                       '生产部' AS partnerName,
+                       m.material_code AS itemCode, m.material_name AS itemName,
+                       m.specification, f.batch_no AS batchNo,
+                       COALESCE((
+                           SELECT SUM(fi.quantity)
+                           FROM mo_finish_item fi
+                           WHERE fi.finish_id = f.id
+                       ), 0) AS quantity,
+                       f.finish_date AS businessDate
+                FROM mo_finish f
+                JOIN mo_work_order w ON w.id = f.work_order_id
+                JOIN erp_material m ON m.id = w.product_id
+                WHERE f.status = 'POSTED'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM wh_stock_freeze hold
+                      WHERE hold.freeze_type = 'QC_FQC'
+                        AND hold.status = 'ACTIVE'
+                        AND hold.source_no = w.work_order_no
+                        AND hold.source_line_id = f.id
+                  )
+                <if test="keyword != null and keyword != ''">
+                    AND (w.work_order_no LIKE CONCAT('%', #{keyword}, '%')
+                         OR f.finish_no LIKE CONCAT('%', #{keyword}, '%')
+                         OR f.batch_no LIKE CONCAT('%', #{keyword}, '%')
+                         OR m.material_code LIKE CONCAT('%', #{keyword}, '%')
+                         OR m.material_name LIKE CONCAT('%', #{keyword}, '%'))
+                </if>
+                ORDER BY f.id DESC
                 LIMIT 100
             </when>
             <otherwise>
@@ -553,25 +857,51 @@
                        r.receipt_date AS businessDate
                 FROM pur_receipt_item i
                 JOIN pur_receipt r ON r.id = i.receipt_id
-                    AND r.status IN ('DRAFT', 'POSTED')
+                    AND r.status = 'POSTED'
                 JOIN pur_order o ON o.id = r.order_id
                 JOIN erp_supplier s ON s.id = r.supplier_id
                 JOIN erp_material m ON m.id = i.material_id
                 WHERE i.id = #{id}
             </when>
-            <when test="stage == 'IPQC' or stage == 'FQC'">
+            <when test="stage == 'IPQC'">
                 SELECT w.id, w.id AS sourceId, w.work_order_no AS sourceNo,
                        NULL AS parentNo,
                        w.status AS sourceStatus, NULL AS partnerCode,
                        '生产部' AS partnerName,
                        m.material_code AS itemCode, m.material_name AS itemName,
                        m.specification, NULL AS batchNo,
-                       CASE WHEN #{stage} = 'FQC'
-                            THEN w.completed_quantity ELSE w.planned_quantity END AS quantity,
+                       w.planned_quantity AS quantity,
                        w.start_date AS businessDate
                 FROM mo_work_order w
                 JOIN erp_material m ON m.id = w.product_id
                 WHERE w.id = #{id} AND w.status IN ('RELEASED', 'IN_PROGRESS', 'COMPLETED')
+            </when>
+            <when test="stage == 'FQC'">
+                SELECT f.id, f.work_order_id AS sourceId,
+                       w.work_order_no AS sourceNo, w.work_order_no AS parentNo,
+                       f.status AS sourceStatus, NULL AS partnerCode,
+                       '生产部' AS partnerName,
+                       m.material_code AS itemCode, m.material_name AS itemName,
+                       m.specification, f.batch_no AS batchNo,
+                       COALESCE((
+                           SELECT SUM(fi.quantity)
+                           FROM mo_finish_item fi
+                           WHERE fi.finish_id = f.id
+                       ), 0) AS quantity,
+                       f.finish_date AS businessDate
+                FROM mo_finish f
+                JOIN mo_work_order w ON w.id = f.work_order_id
+                JOIN erp_material m ON m.id = w.product_id
+                WHERE f.id = #{id}
+                  AND f.status = 'POSTED'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM wh_stock_freeze hold
+                      WHERE hold.freeze_type = 'QC_FQC'
+                        AND hold.status = 'ACTIVE'
+                        AND hold.source_no = w.work_order_no
+                        AND hold.source_line_id = f.id
+                  )
             </when>
             <otherwise>
                 SELECT i.id, d.id AS sourceId, d.delivery_no AS sourceNo,
@@ -598,13 +928,17 @@
         <choose>
             <when test="stage == 'IQC'">
                 INSERT INTO qc_iqc_main
-                    (iqc_no, arrival_date, receipt_id, receipt_no, source_item_id,
+                    (iqc_no, arrival_date, receipt_id, receipt_no,
+                     plan_id, plan_code, plan_name, plan_version, source_item_id,
                      supplier_code, supplier_name, po_no, material_category, material_code,
                      material_name, material_batch, arrival_qty, sample_qty, inspector_code,
                      reviewer_code, order_status, created_by, remark)
                 VALUES
                     (#{inspection.inspectionNo}, #{inspection.inspectionDate},
-                     #{inspection.sourceId}, #{inspection.sourceNo}, #{inspection.sourceItemId},
+                     #{inspection.sourceId}, #{inspection.sourceNo},
+                     #{inspection.planId}, #{inspection.planCode},
+                     #{inspection.planName}, #{inspection.planVersion},
+                     #{inspection.sourceItemId},
                      #{inspection.supplierCode}, #{inspection.supplierName}, #{inspection.poNo},
                      #{inspection.productModel}, #{inspection.materialCode},
                      #{inspection.materialName}, #{inspection.batchNo}, #{inspection.batchQty},
@@ -613,12 +947,16 @@
             </when>
             <when test="stage == 'IPQC'">
                 INSERT INTO qc_ipqc_main
-                    (ipqc_no, patrol_date, work_order_id, work_main_no, product_model,
+                    (ipqc_no, patrol_date, work_order_id, work_main_no,
+                     plan_id, plan_code, plan_name, plan_version, product_model,
                      process, shift, machine_no, batch_qty, sample_qty, inspector_code,
                      leader_code, order_status, created_by, remark)
                 VALUES
                     (#{inspection.inspectionNo}, #{inspection.inspectionDate},
-                     #{inspection.sourceId}, #{inspection.sourceNo}, #{inspection.productModel},
+                     #{inspection.sourceId}, #{inspection.sourceNo},
+                     #{inspection.planId}, #{inspection.planCode},
+                     #{inspection.planName}, #{inspection.planVersion},
+                     #{inspection.productModel},
                      #{inspection.process}, #{inspection.shift}, #{inspection.machineNo},
                      #{inspection.batchQty}, #{inspection.sampleQty},
                      #{inspection.inspectorCode}, #{inspection.reviewerCode},
@@ -626,25 +964,34 @@
             </when>
             <when test="stage == 'FQC'">
                 INSERT INTO qc_fqc_main
-                    (fqc_no, inspect_date, work_order_id, work_main_no, product_model,
+                    (fqc_no, inspect_date, work_order_id, source_item_id, work_main_no,
+                     material_batch,
+                     plan_id, plan_code, plan_name, plan_version, product_model,
                      brand, case_spec, batch_qty, sample_qty, inspector_code, manager_code,
                      order_status, created_by, remark)
                 VALUES
                     (#{inspection.inspectionNo}, #{inspection.inspectionDate},
-                     #{inspection.sourceId}, #{inspection.sourceNo}, #{inspection.productModel},
+                     #{inspection.sourceId}, #{inspection.sourceItemId},
+                     #{inspection.sourceNo}, #{inspection.batchNo},
+                     #{inspection.planId}, #{inspection.planCode},
+                     #{inspection.planName}, #{inspection.planVersion},
+                     #{inspection.productModel},
                      #{inspection.brand}, #{inspection.caseSpec}, #{inspection.batchQty},
                      #{inspection.sampleQty}, #{inspection.inspectorCode},
                      #{inspection.reviewerCode}, '待检', #{actor}, #{inspection.remark})
             </when>
             <otherwise>
                 INSERT INTO qc_oqc_main
-                    (oqc_no, inspect_date, delivery_id, source_item_id, delivery_no, so_no,
+                    (oqc_no, inspect_date, delivery_id, source_item_id, delivery_no,
+                     plan_id, plan_code, plan_name, plan_version, so_no,
                      customer_code, customer_name, material_code, material_name,
                      product_model, brand, ship_qty, sample_qty,
                      inspector_code, release_code, order_status, created_by, remark)
                 VALUES
                     (#{inspection.inspectionNo}, #{inspection.inspectionDate},
                      #{inspection.sourceId}, #{inspection.sourceItemId}, #{inspection.sourceNo},
+                     #{inspection.planId}, #{inspection.planCode},
+                     #{inspection.planName}, #{inspection.planVersion},
                      #{inspection.soNo}, #{inspection.customerCode}, #{inspection.customerName},
                      #{inspection.materialCode}, #{inspection.materialName},
                      #{inspection.productModel}, #{inspection.brand}, #{inspection.batchQty},
@@ -749,6 +1096,87 @@
         </choose>
     </update>
 
+    <select id="samples" resultType="com.feitai.crm.model.quality.QualitySample">
+        SELECT sample_id AS id, inspection_item_id AS inspectionItemId,
+               sample_no AS sampleNo, measured_value AS measuredValue,
+               numeric_value AS numericValue, auto_result AS autoResult,
+               manual_result AS manualResult, defect_code AS defectCode,
+               defect_qty AS defectQty, unit, measured_at AS measuredAt, remark
+        FROM qc_sample
+        WHERE stage = #{stage} AND main_id = #{mainId} AND is_deleted = 0
+        ORDER BY inspection_item_id, sample_no
+    </select>
+
+    <select id="itemSamples" resultType="com.feitai.crm.model.quality.QualitySample">
+        SELECT sample_id AS id, inspection_item_id AS inspectionItemId,
+               sample_no AS sampleNo, measured_value AS measuredValue,
+               numeric_value AS numericValue, auto_result AS autoResult,
+               manual_result AS manualResult, defect_code AS defectCode,
+               defect_qty AS defectQty, unit, measured_at AS measuredAt, remark
+        FROM qc_sample
+        WHERE stage = #{stage}
+          AND inspection_item_id = #{inspectionItemId}
+          AND is_deleted = 0
+        ORDER BY sample_no
+    </select>
+
+    <insert id="upsertSample">
+        INSERT INTO qc_sample
+            (stage, main_id, inspection_item_id, sample_no, measured_value,
+             numeric_value, auto_result, manual_result, defect_code, defect_qty,
+             unit, measured_at, created_by, remark)
+        VALUES
+            (#{stage}, #{mainId}, #{inspectionItemId}, #{sample.sampleNo},
+             #{sample.measuredValue}, #{sample.numericValue}, #{sample.autoResult},
+             #{sample.manualResult}, #{sample.defectCode}, #{sample.defectQty},
+             #{sample.unit}, CURRENT_TIMESTAMP, #{actor}, #{sample.remark})
+        ON DUPLICATE KEY UPDATE
+            measured_value = VALUES(measured_value),
+            numeric_value = VALUES(numeric_value),
+            auto_result = VALUES(auto_result),
+            manual_result = VALUES(manual_result),
+            defect_code = VALUES(defect_code),
+            defect_qty = VALUES(defect_qty),
+            unit = VALUES(unit),
+            measured_at = CURRENT_TIMESTAMP,
+            updated_by = VALUES(created_by),
+            remark = VALUES(remark),
+            is_deleted = 0
+    </insert>
+
+    <update id="updateItemFromSamples">
+        <choose>
+            <when test="stage == 'IQC'">
+                UPDATE qc_iqc_item
+                SET judge_result = #{judgeResult}, measured_value = #{measuredValue},
+                    defect_code = #{defectCode}, defect_qty = #{defectQty},
+                    updated_by = #{actor}
+                WHERE id = #{itemId} AND is_deleted = 0
+            </when>
+            <when test="stage == 'IPQC'">
+                UPDATE qc_ipqc_item
+                SET judge_result = #{judgeResult}, measured_value = #{measuredValue},
+                    defect_code = #{defectCode}, defect_qty = #{defectQty},
+                    updated_by = #{actor}
+                WHERE id = #{itemId} AND is_deleted = 0
+            </when>
+            <when test="stage == 'FQC'">
+                UPDATE qc_fqc_item
+                SET judge_result = #{judgeResult}, measured_value = #{measuredValue},
+                    defect_code = #{defectCode}, defect_qty = #{defectQty},
+                    updated_by = #{actor}
+                WHERE id = #{itemId} AND is_deleted = 0
+            </when>
+            <otherwise>
+                UPDATE qc_oqc_item
+                SET judge_result = #{judgeResult}, measured_value = #{measuredValue},
+                    defect_code = #{defectCode}, defect_qty = #{defectQty},
+                    updated_by = #{actor}
+                WHERE id = #{itemId} AND is_deleted = 0
+            </otherwise>
+        </choose>
+    </update>
+
     <select id="defectInfo" resultType="com.feitai.crm.model.quality.QualityDefectInfo">
         SELECT defect_code AS defectCode, defect_desc AS defectDesc,
                apply_stage AS applyStage, judge_level AS judgeLevel
@@ -800,7 +1228,9 @@
             </when>
             <when test="stage == 'FQC'">
                 UPDATE qc_fqc_main
-                SET conclusion = #{conclusion}, order_status = '已判定', updated_by = #{actor}
+                SET conclusion = #{conclusion}, order_status = '已判定',
+                    release_flag = 0,
+                    updated_by = #{actor}
                 WHERE fqc_id = #{id} AND is_deleted = 0
             </when>
             <otherwise>
@@ -821,10 +1251,18 @@
                     updated_by = #{actor}
                 WHERE iqc_id = #{id} AND is_deleted = 0
             </when>
+            <when test="stage == 'FQC'">
+                UPDATE qc_fqc_main
+                SET conclusion = #{conclusion}, order_status = #{status},
+                    manager_code = #{reviewer}, release_flag = #{releaseFlag},
+                    remark = CONCAT(COALESCE(remark, ''), #{remarkSuffix}),
+                    updated_by = #{actor}
+                WHERE fqc_id = #{id} AND is_deleted = 0
+            </when>
             <otherwise>
                 UPDATE qc_oqc_main
                 SET conclusion = #{conclusion}, order_status = #{status},
-                    release_code = #{reviewer},
+                    release_code = #{reviewer}, release_flag = #{releaseFlag},
                     remark = CONCAT(COALESCE(remark, ''), #{remarkSuffix}),
                     updated_by = #{actor}
                 WHERE oqc_id = #{id} AND is_deleted = 0

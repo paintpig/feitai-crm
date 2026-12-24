@@ -24,4 +24,5 @@ public class WarehouseBalanceOption {
     private BigDecimal quantity;
     private BigDecimal lockedQuantity;
     private BigDecimal availableQuantity;
+    private String qualityStatus;
 }

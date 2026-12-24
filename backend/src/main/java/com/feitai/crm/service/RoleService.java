@@ -43,6 +43,9 @@ public class RoleService {
     public RoleView update(Long id, ApiDtos.RoleRequest request, CurrentUser operator) {
         RoleView current = get(id);
         boolean builtIn = current.getBuiltIn() != null && current.getBuiltIn() == 1;
+        if (isSuperAdminRole(current) && !Integer.valueOf(1).equals(request.status)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "超级管理员角色不能停用");
+        }
         if (!isSuperAdmin(operator) && builtIn) {
             throw new ApiException(HttpStatus.FORBIDDEN, "非超级管理员不能修改内置角色");
         }
@@ -82,6 +85,11 @@ public class RoleService {
     @Transactional
     public void replacePermissions(Long roleId, Set<Long> permissionIds, CurrentUser operator) {
         RoleView role = get(roleId);
+        if (isSuperAdminRole(role)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "超级管理员权限由系统保护，不能修改");
+        }
         boolean builtIn = role.getBuiltIn() != null && role.getBuiltIn() == 1;
         if (!isSuperAdmin(operator) && builtIn) {
             throw new ApiException(HttpStatus.FORBIDDEN, "非超级管理员不能修改内置角色权限");
@@ -122,6 +130,10 @@ public class RoleService {
 
     private boolean isSuperAdmin(CurrentUser user) {
         return user.roles.contains("SUPER_ADMIN");
+    }
+
+    private boolean isSuperAdminRole(RoleView role) {
+        return "SUPER_ADMIN".equals(role.getRoleCode());
     }
 
     private RoleView findByCode(String code) {

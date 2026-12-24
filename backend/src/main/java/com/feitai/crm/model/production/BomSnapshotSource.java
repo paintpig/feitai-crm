@@ -14,5 +14,6 @@ public class BomSnapshotSource {
     private Long materialId;
     private BigDecimal quantity;
     private BigDecimal lossRate;
+    private BigDecimal baseOutputQuantity;
     private BigDecimal standardCost;
 }

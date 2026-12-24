@@ -200,33 +200,118 @@
     </update>
 
     <select id="findCategoryId" resultType="java.lang.Long">
-        SELECT id FROM erp_material_category WHERE category_code = #{categoryCode}
+        SELECT third_id + 3000000000
+        FROM bas_material_thirdcat
+        WHERE third_code = #{categoryCode} AND is_deleted = 0
     </select>
 
-    <select id="countCategory" resultType="java.lang.Integer">
-        SELECT COUNT(*) FROM erp_material_category WHERE category_code = #{categoryCode}
+    <select id="findSubcategoryId" resultType="java.lang.Long">
+        SELECT sub_id + 2000000000
+        FROM bas_material_subcategory
+        WHERE sub_code = #{categoryCode} AND is_deleted = 0
     </select>
-
-    <insert id="insertCategory">
-        INSERT INTO erp_material_category
-            (parent_id, category_code, category_name, level_no, status)
-        VALUES
-            (0, #{categoryCode}, #{categoryName}, #{levelNo}, 1)
-    </insert>
 
     <select id="countMaterial" resultType="java.lang.Integer">
-        SELECT COUNT(*) FROM erp_material
-        WHERE material_code = #{materialCode} AND deleted = 0
+        SELECT COUNT(*) FROM md_material
+        WHERE part_no = #{materialCode} AND is_deleted = 0
     </select>
 
     <insert id="insertMaterial">
+        INSERT INTO md_material
+            (part_no, part_name, mat_flag, material_kind, cat_code, sub_id, third_code,
+             spec_text, unit_id, safe_stock, parse_json, ext_json, supplier_code,
+             is_bom_use, is_danger, is_valuable, is_valid, is_deleted, remark)
+        SELECT #{materialCode}, #{materialName},
+               CASE
+                   WHEN #{materialType} = 'FINISHED' THEN 'F'
+                   ELSE COALESCE(NULLIF(LEFT(UPPER(TRIM(#{materialCode})), 1), ''), 'X')
+               END,
+               CASE
+                   WHEN #{materialType} = 'FINISHED' THEN 2
+                   WHEN #{materialType} = 'SEMI_FINISHED' THEN 3
+                   ELSE 1
+               END,
+               subcategory.cat_code, subcategory.sub_id, category.third_code,
+               #{specification}, unit.id, #{safetyStock},
+               JSON_OBJECT(
+                   'mat_flag',
+                   CASE
+                       WHEN #{materialType} = 'FINISHED' THEN 'F'
+                       ELSE COALESCE(NULLIF(LEFT(UPPER(TRIM(#{materialCode})), 1), ''), 'X')
+                   END,
+                   'part_no', #{materialCode},
+                   'material_type', #{materialType}),
+               JSON_OBJECT(
+                   'specification', #{specification},
+                   'standard_cost', #{standardCost},
+                   'sale_price', #{salePrice},
+                   'material_type', #{materialType},
+                   'unit_code', #{unitCode}),
+               '',
+               CASE WHEN #{materialType} = 'AUXILIARY' THEN 0 ELSE 1 END,
+               0, 0, 1, 0, NULL
+        FROM bas_material_subcategory subcategory
+        LEFT JOIN bas_material_thirdcat category
+          ON category.sub_code = subcategory.sub_code
+         AND category.third_id = #{categoryId} - 3000000000
+        JOIN base_unit unit
+          ON unit.unit_code = #{unitCode}
+         AND unit.status = 1
+         AND unit.is_deleted = 0
+        WHERE subcategory.status = 1
+          AND subcategory.is_deleted = 0
+          AND (
+              (
+                  #{categoryId} >= 3000000000
+                  AND category.third_id IS NOT NULL
+                  AND category.status = 1
+                  AND category.is_deleted = 0
+              )
+              OR (
+                  #{categoryId} >= 2000000000
+                  AND #{categoryId} &lt; 3000000000
+                  AND subcategory.sub_id = #{categoryId} - 2000000000
+              )
+          )
+    </insert>
+
+    <insert id="syncMaterialCompatibility">
         INSERT INTO erp_material
-            (material_code, material_name, specification, category_id, material_type,
-             unit_code, standard_cost, sale_price, safety_stock, status)
-        VALUES
-            (#{materialCode}, #{materialName}, #{specification}, #{categoryId},
-             #{materialType}, #{unitCode}, #{standardCost}, #{salePrice},
-             #{safetyStock}, 1)
+            (id, material_code, material_name, specification, category_id,
+             material_type, unit_code, standard_cost, sale_price, safety_stock,
+             status, remark, created_at, updated_at, deleted)
+        SELECT material.id, material.part_no, material.part_name, material.spec_text,
+               COALESCE(third.third_id + 3000000000, sub.sub_id + 2000000000),
+               CASE material.material_kind
+                   WHEN 2 THEN 'FINISHED'
+                   WHEN 3 THEN 'SEMI_FINISHED'
+                   ELSE 'RAW'
+               END,
+               unit.unit_code,
+               COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.standard_cost'))
+                    AS DECIMAL(18, 4)), 0),
+               COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.sale_price'))
+                    AS DECIMAL(18, 4)), 0),
+               material.safe_stock, material.is_valid, material.remark,
+               material.created_at, material.updated_at, material.is_deleted
+        FROM md_material material
+        JOIN bas_material_subcategory sub ON sub.sub_id = material.sub_id
+        LEFT JOIN bas_material_thirdcat third ON third.third_code = material.third_code
+        JOIN base_unit unit ON unit.id = material.unit_id
+        WHERE material.id = #{id}
+        ON DUPLICATE KEY UPDATE
+            material_code = VALUES(material_code),
+            material_name = VALUES(material_name),
+            specification = VALUES(specification),
+            category_id = VALUES(category_id),
+            material_type = VALUES(material_type),
+            unit_code = VALUES(unit_code),
+            standard_cost = VALUES(standard_cost),
+            sale_price = VALUES(sale_price),
+            safety_stock = VALUES(safety_stock),
+            status = VALUES(status),
+            remark = VALUES(remark),
+            deleted = VALUES(deleted)
     </insert>
 
     <select id="countSupplier" resultType="java.lang.Integer">
@@ -236,9 +321,9 @@
 
     <insert id="insertSupplier">
         INSERT INTO erp_supplier
-            (supplier_code, supplier_name, contact_name, mobile, status)
+            (supplier_code, supplier_name, material_code, contact_name, mobile, status)
         VALUES
-            (#{supplierCode}, #{supplierName}, #{contactName}, #{mobile}, 1)
+            (#{supplierCode}, #{supplierName}, #{materialCode}, #{contactName}, #{mobile}, 1)
     </insert>
 
     <select id="countCustomer" resultType="java.lang.Integer">
@@ -279,8 +364,8 @@
     </insert>
 
     <select id="findMaterialId" resultType="java.lang.Long">
-        SELECT id FROM erp_material
-        WHERE material_code = #{materialCode} AND deleted = 0
+        SELECT id FROM md_material
+        WHERE part_no = #{materialCode} AND is_deleted = 0
     </select>
 
     <select id="findWarehouseId" resultType="java.lang.Long">

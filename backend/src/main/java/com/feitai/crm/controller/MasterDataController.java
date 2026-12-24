@@ -7,8 +7,12 @@ import javax.validation.Valid;
 import com.feitai.crm.dto.ErpDtos;
 import com.feitai.crm.model.master.BomDetailView;
 import com.feitai.crm.model.master.BomView;
+import com.feitai.crm.model.master.CustomerMaterialView;
 import com.feitai.crm.model.master.CustomerView;
 import com.feitai.crm.model.master.MasterDataOverview;
+import com.feitai.crm.model.master.MaterialCategory;
+import com.feitai.crm.model.master.MaterialCodeProfile;
+import com.feitai.crm.model.master.MaterialCodeResult;
 import com.feitai.crm.model.master.MaterialView;
 import com.feitai.crm.model.master.SupplierView;
 import com.feitai.crm.model.master.WarehouseView;
@@ -22,6 +26,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -45,6 +50,48 @@ public class MasterDataController {
     @PreAuthorize("hasAnyAuthority('master:view','purchase:view','production:view','sales:view','inventory:view','warehouse:view')")
     public List<MaterialView> materials() {
         return masterService.materials();
+    }
+
+    @GetMapping("/categories")
+    @PreAuthorize("hasAnyAuthority('master:view','purchase:view','production:view','sales:view','inventory:view','warehouse:view')")
+    public List<MaterialCategory> categories() {
+        return masterService.categories();
+    }
+
+    @GetMapping("/material-code-profiles")
+    @PreAuthorize("hasAnyAuthority('master:view','purchase:view','production:view','sales:view','inventory:view','warehouse:view')")
+    public MaterialCodeProfile materialCodeProfile(@RequestParam Long categoryId) {
+        return masterService.materialCodeProfile(categoryId);
+    }
+
+    @PostMapping("/material-code-preview")
+    @PreAuthorize("hasAuthority('master:edit')")
+    public MaterialCodeResult previewMaterialCode(
+            @Valid @RequestBody ErpDtos.MaterialCodePreviewRequest request) {
+        return masterService.previewMaterialCode(request);
+    }
+
+    @PostMapping("/categories")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('master:edit')")
+    public MaterialCategory createCategory(
+            @Valid @RequestBody ErpDtos.MaterialCategoryRequest request) {
+        return masterService.createCategory(request);
+    }
+
+    @PutMapping("/categories/{id}")
+    @PreAuthorize("hasAuthority('master:edit')")
+    public MaterialCategory updateCategory(
+            @PathVariable Long id,
+            @Valid @RequestBody ErpDtos.MaterialCategoryRequest request) {
+        return masterService.updateCategory(id, request);
+    }
+
+    @DeleteMapping("/categories/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('master:edit')")
+    public void deleteCategory(@PathVariable Long id) {
+        masterService.deleteCategory(id);
     }
 
     @PostMapping("/materials")
@@ -123,6 +170,35 @@ public class MasterDataController {
     @PreAuthorize("hasAuthority('master:edit')")
     public void deleteCustomer(@PathVariable Long id) {
         masterService.deleteCustomer(id);
+    }
+
+    @GetMapping("/customer-materials")
+    @PreAuthorize("hasAnyAuthority('master:view','sales:view')")
+    public List<CustomerMaterialView> customerMaterials() {
+        return masterService.customerMaterials();
+    }
+
+    @PostMapping("/customer-materials")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('master:edit')")
+    public CustomerMaterialView createCustomerMaterial(
+            @Valid @RequestBody ErpDtos.CustomerMaterialRequest request) {
+        return masterService.createCustomerMaterial(request);
+    }
+
+    @PutMapping("/customer-materials/{id}")
+    @PreAuthorize("hasAuthority('master:edit')")
+    public CustomerMaterialView updateCustomerMaterial(
+            @PathVariable Long id,
+            @Valid @RequestBody ErpDtos.CustomerMaterialRequest request) {
+        return masterService.updateCustomerMaterial(id, request);
+    }
+
+    @DeleteMapping("/customer-materials/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('master:edit')")
+    public void deleteCustomerMaterial(@PathVariable Long id) {
+        masterService.deleteCustomerMaterial(id);
     }
 
     @GetMapping("/warehouses")

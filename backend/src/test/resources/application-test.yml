@@ -1,0 +1,17 @@
+spring:
+  datasource:
+    url: ${FEITAI_TEST_DB_URL:jdbc:mysql://127.0.0.1:3307/feitai_erp_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&createDatabaseIfNotExist=true}
+    username: ${FEITAI_TEST_DB_USERNAME:root}
+    password: ${FEITAI_TEST_DB_PASSWORD:}
+  flyway:
+    enabled: true
+    clean-disabled: false
+    baseline-on-migrate: true
+    baseline-version: 0
+
+app:
+  jwt:
+    secret: ${FEITAI_TEST_JWT_SECRET:feitai-ci-only-jwt-secret-change-me-2026}
+  bootstrap:
+    admin-password: ${FEITAI_TEST_ADMIN_PASSWORD:TestAdmin@2026!}
+    sample-data-enabled: true

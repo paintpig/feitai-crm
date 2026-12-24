@@ -5,6 +5,10 @@ backend/.mvn/wrapper/dists/
 # Frontend
 frontend/node_modules/
 frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+frontend/coverage/
+frontend/tmp/
 
 # Editors and operating systems
 .idea/
@@ -17,4 +21,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Local diagnostic output
+/tmp/
+/$null
 

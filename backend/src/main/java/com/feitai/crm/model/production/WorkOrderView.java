@@ -15,11 +15,24 @@ public class WorkOrderView {
 
     private Long id;
     private String workOrderNo;
+    private String productionBatchNo;
+    private Long sourceOrderId;
+    private String sourceOrderNo;
     private Long productId;
     private String productCode;
     private String productName;
     private Long bomId;
     private String bomCode;
+    private Long routeId;
+    private String routeCode;
+    private String routeName;
+    private String routeVersion;
+    private Long workshopId;
+    private String workshopName;
+    private Long lineId;
+    private String lineName;
+    private Long shiftId;
+    private String shiftName;
     private BigDecimal plannedQuantity;
     private BigDecimal completedQuantity;
     private Date startDate;

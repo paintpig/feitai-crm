@@ -3,9 +3,11 @@ package com.feitai.crm.dto;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import javax.validation.Valid;
 import javax.validation.constraints.DecimalMin;
+import javax.validation.constraints.Min;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotEmpty;
 import javax.validation.constraints.NotNull;
@@ -18,31 +20,169 @@ public final class ErpDtos {
     }
 
     public static class MaterialRequest {
-        @NotBlank(message = "不能为空")
         @Size(max = 64)
         public String materialCode;
 
-        @NotBlank(message = "不能为空")
-        @Size(max = 128)
+        @Size(max = 100)
         public String materialName;
 
         public String specification;
+        public String brand;
+        public String seriesCode;
+        public String productSeries;
+        public String capacitanceCode;
+
+        @DecimalMin(value = "0")
+        public BigDecimal nominalCapacitance;
+
+        public String capacitanceTolerance;
+        public String toleranceCode;
+        public String voltageCode;
+
+        @DecimalMin(value = "0")
+        public BigDecimal ratedVoltage;
+
+        @DecimalMin(value = "0")
+        public BigDecimal diameterMm;
+
+        @DecimalMin(value = "0")
+        public BigDecimal heightMm;
+
+        public String caseSizeCode;
+        public String leadType;
+
+        @DecimalMin(value = "0")
+        public BigDecimal cpWireDiameterMm;
+
+        public String formingMethod;
+        public String formingSize;
+        public String sealMaterial;
+        public String coverMaterial;
+        public String sleeveMaterial;
+        public String sleeveColor;
+        public String printColor;
+        public String brandCode;
+        public String specialCode;
+
+        @DecimalMin(value = "0")
+        public BigDecimal testFrequencyHz;
+
+        public String packageSpec;
+
+        @NotNull(message = "请选择物料分类")
         public Long categoryId;
 
         @Pattern(regexp = "FINISHED|SEMI_FINISHED|RAW|AUXILIARY", message = "物料类型不正确")
         public String materialType = "RAW";
 
+        @Size(max = 32)
+        public String unitCode;
+
+        @DecimalMin(value = "0")
+        public BigDecimal standardCost;
+
+        @DecimalMin(value = "0")
+        public BigDecimal salePrice;
+
+        @DecimalMin(value = "0")
+        public BigDecimal safetyStock;
+
+        public Integer status = 1;
+        public String remark;
+
+        @Size(max = 64)
+        public String partNo;
+
+        @Size(max = 100)
+        public String partName;
+
+        @Size(max = 1)
+        public String matFlag;
+
+        @Min(value = 1, message = "物料种类不正确")
+        @javax.validation.constraints.Max(value = 3, message = "物料种类不正确")
+        public Integer materialKind;
+
+        @Size(max = 4)
+        public String catCode;
+
+        public Long subId;
+
+        @Size(max = 10)
+        public String thirdCode;
+
+        @Size(max = 120)
+        public String specText;
+
+        public Long unitId;
+
+        @DecimalMin(value = "0")
+        public BigDecimal safeStock;
+
+        public String parseJson;
+        public String extJson;
+        public Map<String, String> ruleInputs;
+        public String resolvedRuleCode;
+        public String resolvedRuleVersion;
+
+        @Size(max = 20)
+        public String supplierCode;
+
+        public Integer isBomUse;
+        public Integer isDanger;
+        public Integer isValuable;
+        public Integer isValid;
+    }
+
+    public static class MaterialCodePreviewRequest {
+        @NotNull(message = "请选择物料分类")
+        public Long categoryId;
+
+        public Map<String, String> ruleInputs;
+    }
+
+    public static class MaterialCategoryRequest {
+        public Long parentId = 0L;
+
         @NotBlank(message = "不能为空")
-        public String unitCode = "PCS";
+        @Size(max = 10)
+        public String categoryCode;
 
-        @DecimalMin(value = "0")
-        public BigDecimal standardCost = BigDecimal.ZERO;
+        @NotBlank(message = "不能为空")
+        @Size(max = 60)
+        public String categoryName;
 
-        @DecimalMin(value = "0")
-        public BigDecimal salePrice = BigDecimal.ZERO;
+        @Size(max = 10)
+        public String defaultWarehouseZone;
 
-        @DecimalMin(value = "0")
-        public BigDecimal safetyStock = BigDecimal.ZERO;
+        @Size(max = 2)
+        public String matFlag;
+
+        @Min(value = 0, message = "排序号不能小于 0")
+        public Integer sortNo = 0;
+
+        public Integer status = 1;
+
+        @Size(max = 200)
+        public String remark;
+    }
+
+    public static class CustomerMaterialRequest {
+        @NotNull(message = "请选择客户")
+        public Long customerId;
+
+        @NotNull(message = "请选择内部产品")
+        public Long materialId;
+
+        @NotBlank(message = "不能为空")
+        @Size(max = 64)
+        public String customerPartNo;
+
+        @Size(max = 128)
+        public String customerProductName;
+
+        @Size(max = 255)
+        public String customerSpec;
 
         public Integer status = 1;
         public String remark;
@@ -56,6 +196,9 @@ public final class ErpDtos {
         @NotBlank(message = "不能为空")
         @Size(max = 128)
         public String supplierName;
+
+        @Pattern(regexp = "^[A-Za-z0-9]{2}$", message = "料号供货商别必须为 2 位字母或数字")
+        public String materialCode;
 
         public String contactName;
         public String mobile;
@@ -97,6 +240,41 @@ public final class ErpDtos {
 
         public String managerName;
         public String address;
+
+        @Size(max = 16)
+        public String zoneCode;
+
+        @Size(max = 32)
+        public String zoneType = "GENERAL";
+
+        @Size(max = 128)
+        public String storageMethod;
+
+        @Size(max = 500)
+        public String allowedMaterials;
+
+        public BigDecimal temperatureMin;
+        public BigDecimal temperatureMax;
+        public BigDecimal humidityMin;
+        public BigDecimal humidityMax;
+
+        @Size(max = 20)
+        public String controlLevel = "NORMAL";
+
+        public Boolean dualLockFlag = Boolean.FALSE;
+        public Boolean isolationFlag = Boolean.FALSE;
+
+        @Size(max = 20)
+        public String inventoryCycle = "MONTHLY";
+
+        @Size(max = 20)
+        public String fifoPolicy = "FIFO";
+
+        public Boolean dailyLedgerFlag = Boolean.FALSE;
+
+        @Size(max = 500)
+        public String managementRequirement;
+
         public Integer status = 1;
     }
 
@@ -112,12 +290,59 @@ public final class ErpDtos {
         @Size(max = 128)
         public String locationName;
 
+        @Size(max = 16)
+        public String zoneCode;
+
+        @Size(max = 16)
+        public String aisleNo;
+
+        @Size(max = 16)
+        public String rackNo;
+
+        @Size(max = 16)
+        public String levelNo;
+
+        @Size(max = 16)
+        public String binNo;
+
+        public BigDecimal temperatureMin;
+        public BigDecimal temperatureMax;
+        public BigDecimal humidityMin;
+        public BigDecimal humidityMax;
+
+        @Size(max = 20)
+        public String controlLevel = "NORMAL";
+
+        public Boolean hazardousFlag = Boolean.FALSE;
+        public Boolean isolationFlag = Boolean.FALSE;
+        public Boolean lockRequiredFlag = Boolean.FALSE;
+
+        @DecimalMin(value = "0")
+        public BigDecimal capacityQuantity;
+
+        @Size(max = 20)
+        public String inventoryCycle;
+
         public Integer status = 1;
     }
 
     public static class BomItemRequest {
         @NotNull(message = "不能为空")
         public Long materialId;
+
+        @Size(max = 32)
+        public String itemRole = "COMPONENT";
+
+        @Size(max = 64)
+        public String substituteGroup;
+
+        public Boolean primaryFlag = Boolean.TRUE;
+
+        @Size(max = 255)
+        public String materialSpecConstraint;
+
+        @Size(max = 500)
+        public String processParams;
 
         @NotNull(message = "不能为空")
         @DecimalMin(value = "0.0001")
@@ -127,6 +352,7 @@ public final class ErpDtos {
         public BigDecimal lossRate = BigDecimal.ZERO;
 
         public Integer sortNo = 0;
+        public String remark;
     }
 
     public static class BomRequest {
@@ -139,6 +365,16 @@ public final class ErpDtos {
         public String versionNo = "V1.0";
         public String status = "ACTIVE";
         public String effectiveDate;
+
+        @DecimalMin(value = "0.0001")
+        public BigDecimal baseOutputQuantity = BigDecimal.ONE;
+
+        @Size(max = 500)
+        public String processSpec;
+
+        @Size(max = 1000)
+        public String specialRequirement;
+
         public String remark;
 
         @Valid
@@ -282,6 +518,13 @@ public final class ErpDtos {
         @NotNull(message = "不能为空")
         @DecimalMin(value = "0.0001", message = "解冻数量必须大于 0")
         public BigDecimal quantity;
+
+        public String remark;
+    }
+
+    public static class WarehouseQualityDispositionRequest {
+        @NotBlank(message = "请选择隔离品处置方式")
+        public String action;
 
         public String remark;
     }

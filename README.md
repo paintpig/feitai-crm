@@ -67,9 +67,37 @@ npm run dev
 
 ```powershell
 cd backend
-.\mvnw.cmd clean package
+.\mvnw.cmd clean package -DskipTests
 
 cd ..\frontend
 npm run build
 ```
+
+## 自动化测试
+
+后端集成测试必须使用隔离的测试数据库，不会连接或清理本地开发库
+`feitai_erp`。在 Windows 本机可运行：
+
+```powershell
+cd backend
+.\scripts\test-with-isolated-mysql.ps1
+```
+
+该脚本会在临时目录启动独立 MySQL 实例，默认使用 `3307` 端口，从空库执行
+全部 Flyway 迁移并运行测试，完成后自动关闭并清理临时实例。
+
+前端质量门禁：
+
+```powershell
+cd frontend
+npm ci
+npm run lint
+npm run test:unit
+npm run test:e2e
+npm run build
+```
+
+`npm run test:e2e` 使用本机 Chrome，不依赖预先下载的 Playwright 浏览器。
+GitHub Actions 工作流位于 `.github/workflows/ci.yml`，最终以
+`Required gate` 聚合后端、前端质量和端到端测试结果。
 

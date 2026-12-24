@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive } from 'vue'
+import { computed, nextTick, onMounted, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { auth, logout } from '../auth'
 
@@ -63,6 +63,23 @@ function signOut() {
   logout()
   router.replace('/login')
 }
+
+async function revealActiveNavigation() {
+  await nextTick()
+  const nav = document.querySelector('.nav-list')
+  const active = document.querySelector('.nav-list .nav-child.active, .nav-list .nav-item.active')
+  if (!nav || !active) return
+  const navRect = nav.getBoundingClientRect()
+  const activeRect = active.getBoundingClientRect()
+  if (activeRect.bottom > navRect.bottom) {
+    nav.scrollTop += activeRect.bottom - navRect.bottom + 8
+  } else if (activeRect.top < navRect.top) {
+    nav.scrollTop -= navRect.top - activeRect.top + 8
+  }
+}
+
+watch(() => route.path, revealActiveNavigation)
+onMounted(revealActiveNavigation)
 </script>
 
 <template>

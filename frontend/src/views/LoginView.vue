@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { login } from '../auth'
+import { resolveFirstAuthorizedRoute } from '../access'
 
 const router = useRouter()
 const route = useRoute()
@@ -19,12 +20,18 @@ const rules = {
 }
 
 async function submit() {
-  await formRef.value.validate()
+  try {
+    await formRef.value.validate()
+  } catch {
+    return
+  }
   submitting.value = true
   try {
     const user = await login(form.username, form.password)
     ElMessage.success('登录成功')
-    router.replace(user.mustChangePassword ? '/change-password' : route.query.redirect || '/dashboard')
+    const requestedPath =
+      typeof route.query.redirect === 'string' ? route.query.redirect.split('?')[0] : null
+    router.replace(resolveFirstAuthorizedRoute(user, requestedPath))
   } catch (error) {
     ElMessage.error(error.message)
   } finally {

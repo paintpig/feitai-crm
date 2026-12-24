@@ -3,8 +3,9 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 import { can } from '../auth'
+import QualityPlanManager from '../components/QualityPlanManager.vue'
 import TablePagination from '../components/TablePagination.vue'
-import { pageFrom, quantity } from '../utils/erp'
+import { pageFrom, passRateText, quantity } from '../utils/erp'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -15,11 +16,13 @@ const passRates = ref([])
 const pareto = ref([])
 const standards = ref([])
 const defectCodes = ref([])
+const qualityPlans = ref([])
 const sourceOptions = ref([])
 const sourceLoading = ref(false)
 const detail = ref(null)
 const selectedLedger = ref(null)
 const selectedItem = ref(null)
+const selectedSampleItem = ref(null)
 
 const inspectionPage = reactive(pageState())
 const ledgerPage = reactive(pageState())
@@ -31,6 +34,7 @@ const reviewVisible = ref(false)
 const ledgerVisible = ref(false)
 const standardVisible = ref(false)
 const defectCodeVisible = ref(false)
+const sampleVisible = ref(false)
 const editingStandardId = ref(null)
 const editingDefectCodeId = ref(null)
 
@@ -40,6 +44,7 @@ const reviewForm = reactive({ action: '', remark: '' })
 const ledgerForm = reactive(defaultLedgerForm())
 const standardForm = reactive(defaultStandardForm())
 const defectCodeForm = reactive(defaultDefectCodeForm())
+const sampleForm = reactive(defaultSampleForm())
 
 const stages = [
   { value: 'IQC', label: 'IQC 来料检验', short: '来料', hint: '采购收料 → 来料检验' },
@@ -79,6 +84,9 @@ const stageCards = computed(() =>
 )
 
 const currentPassRate = computed(() => Number(summary.value.passRate || 0))
+const hasConcludedInspections = computed(
+  () => Number(summary.value.concludedInspections || 0) > 0,
+)
 const openDefectRatio = computed(() => {
   const total = Number(summary.value.concludedInspections || 0)
   if (!total) return 0
@@ -116,6 +124,14 @@ const filteredJudgeCodes = computed(() =>
 )
 
 const activeInspectionItems = computed(() => detail.value?.items || [])
+const availablePlans = computed(() =>
+  qualityPlans.value.filter(
+    (plan) =>
+      plan.stage === createForm.stage
+      && plan.status === 'ACTIVE'
+      && Number(plan.current) === 1,
+  ),
+)
 const canEdit = computed(() => can('quality:edit'))
 const canApprove = computed(() => can('quality:approve'))
 
@@ -140,6 +156,7 @@ function today() {
 function defaultCreateForm() {
   return {
     stage: 'IQC',
+    planId: null,
     sourceOptionId: null,
     inspectionDate: today(),
     process: '',
@@ -209,6 +226,18 @@ function defaultDefectCodeForm() {
   }
 }
 
+function defaultSampleForm() {
+  return {
+    sampleNo: 1,
+    measuredValue: '',
+    numericValue: null,
+    manualResult: 'OK',
+    defectCode: '',
+    defectQty: 1,
+    remark: '',
+  }
+}
+
 function resetReactive(target, source) {
   Object.keys(target).forEach((key) => delete target[key])
   Object.assign(target, source)
@@ -257,12 +286,14 @@ async function loadLedger() {
 }
 
 async function loadDictionaries() {
-  const [standardRows, codeRows] = await Promise.all([
+  const [standardRows, codeRows, planRows] = await Promise.all([
     api.get('/erp/quality/standards?activeOnly=false'),
     api.get('/erp/quality/defects?activeOnly=false'),
+    api.get('/erp/quality/plans'),
   ])
   standards.value = standardRows || []
   defectCodes.value = codeRows || []
+  qualityPlans.value = planRows || []
 }
 
 async function loadActiveTab() {
@@ -330,10 +361,6 @@ function stageLabel(stage) {
   return stages.find((item) => item.value === stage)?.label || stage || '—'
 }
 
-function stageShort(stage) {
-  return stages.find((item) => item.value === stage)?.short || stage || '—'
-}
-
 function statusType(status) {
   return (
     {
@@ -367,10 +394,6 @@ function itemProgress(row) {
   return `${Number(row.judgedCount || 0)} / ${Number(row.itemCount || 0)}`
 }
 
-function defectCodeByCode(code) {
-  return defectCodes.value.find((row) => row.defectCode === code)
-}
-
 async function loadSources(keyword = '') {
   sourceLoading.value = true
   try {
@@ -387,19 +410,36 @@ async function loadSources(keyword = '') {
 
 function openCreate(stage = 'IQC') {
   resetReactive(createForm, { ...defaultCreateForm(), stage })
+  createForm.planId =
+    qualityPlans.value.find(
+      (plan) =>
+        plan.stage === stage
+        && plan.status === 'ACTIVE'
+        && Number(plan.current) === 1
+        && plan.planCode === `${stage}-DEFAULT`,
+    )?.id || null
   sourceOptions.value = []
   createVisible.value = true
   loadSources()
 }
 
 async function changeCreateStage() {
+  createForm.planId = null
   createForm.sourceOptionId = null
   createForm.batchQty = 0
   createForm.process = ''
+  const defaultPlan = qualityPlans.value.find(
+    (plan) =>
+      plan.stage === createForm.stage
+      && plan.status === 'ACTIVE'
+      && Number(plan.current) === 1
+      && plan.planCode === `${createForm.stage}-DEFAULT`,
+  )
+  createForm.planId = defaultPlan?.id || null
   await loadSources()
 }
 
-function sourceChanged(sourceId) {
+async function sourceChanged(sourceId) {
   const source = sourceOptions.value.find((row) => Number(row.id) === Number(sourceId))
   if (!source) return
   createForm.batchQty = Number(source.quantity || 0)
@@ -407,6 +447,28 @@ function sourceChanged(sourceId) {
   createForm.caseSpec = source.specification || ''
   if (createForm.stage === 'IPQC' && !createForm.process) {
     createForm.process = '卷绕/装配'
+  }
+  await matchInspectionPlan(source)
+}
+
+async function matchInspectionPlan(source) {
+  const params = new URLSearchParams({
+    stage: createForm.stage,
+    materialCode: source.itemCode || '',
+    productModel: source.specification
+      ? `${source.itemName || ''} / ${source.specification}`
+      : source.itemName || '',
+    supplierCode: createForm.stage === 'IQC' ? source.partnerCode || '' : '',
+    customerCode: createForm.stage === 'OQC' ? source.partnerCode || '' : '',
+    process: createForm.stage === 'IPQC' ? createForm.process || '' : '',
+  })
+  try {
+    const plan = await api.get(`/erp/quality/plans/match?${params.toString()}`)
+    if (plan?.id) {
+      createForm.planId = plan.id
+    }
+  } catch (error) {
+    ElMessage.warning(error.message || '未找到匹配方案，将使用通用检验标准')
   }
 }
 
@@ -430,7 +492,11 @@ async function submitCreate() {
       `/erp/quality/inspections/${stage}`,
       body,
     )
-    ElMessage.success(`${stageLabel(stage)}单据已创建，检验标准已自动带入`)
+    ElMessage.success(
+      result.planCode
+        ? `${stageLabel(stage)}单据已创建，已冻结方案 ${result.planCode} V${result.planVersion}`
+        : `${stageLabel(stage)}单据已创建，检验标准已自动带入`,
+    )
     createVisible.value = false
     inspectionPage.stage = stage
     inspectionPage.page = 1
@@ -455,6 +521,10 @@ async function openDetail(row) {
 }
 
 function openJudge(item) {
+  if (item.valueType === 'NUMERIC') {
+    ElMessage.info('数值型项目请通过“样品”录入实测值，由系统按上下限自动判定')
+    return
+  }
   selectedItem.value = item
   resetReactive(judgeForm, {
     ...defaultJudgeForm(),
@@ -505,6 +575,70 @@ async function submitJudge() {
   }
 }
 
+function openSample(item) {
+  selectedSampleItem.value = item
+  const nextNo = Math.max(0, ...(item.samples || []).map((sample) => Number(sample.sampleNo || 0))) + 1
+  resetReactive(sampleForm, {
+    ...defaultSampleForm(),
+    sampleNo: Math.min(nextNo, 100),
+  })
+  sampleVisible.value = true
+}
+
+function editSample(sample) {
+  resetReactive(sampleForm, {
+    sampleNo: Number(sample.sampleNo || 1),
+    measuredValue: sample.measuredValue || '',
+    numericValue: sample.numericValue,
+    manualResult: sample.manualResult || sample.autoResult || 'OK',
+    defectCode: sample.defectCode || '',
+    defectQty: Number(sample.defectQty || 1),
+    remark: sample.remark || '',
+  })
+}
+
+function limitLabel(item) {
+  if (item.valueType !== 'NUMERIC') return '—'
+  const lower = item.lowerLimit == null ? '−∞' : item.lowerLimit
+  const upper = item.upperLimit == null ? '+∞' : item.upperLimit
+  return `${lower} ~ ${upper}${item.unit ? ` ${item.unit}` : ''}`
+}
+
+async function submitSample() {
+  if (!detail.value || !selectedSampleItem.value) return
+  if (selectedSampleItem.value.valueType === 'NUMERIC'
+      && (sampleForm.numericValue == null || Number.isNaN(Number(sampleForm.numericValue)))) {
+    ElMessage.warning('请录入数值型样品实测值')
+    return
+  }
+  saving.value = true
+  try {
+    const isNumeric = selectedSampleItem.value.valueType === 'NUMERIC'
+    const body = {
+      sampleNo: sampleForm.sampleNo,
+      measuredValue: isNumeric
+        ? String(sampleForm.numericValue)
+        : sampleForm.measuredValue,
+      numericValue: isNumeric ? sampleForm.numericValue : null,
+      manualResult: isNumeric ? null : sampleForm.manualResult,
+      defectCode: sampleForm.defectCode || '',
+      defectQty: sampleForm.defectCode ? sampleForm.defectQty : 0,
+      remark: sampleForm.remark,
+    }
+    detail.value = await api.post(
+      `/erp/quality/inspections/${detail.value.stage}/${detail.value.id}/items/${selectedSampleItem.value.id}/samples`,
+      body,
+    )
+    sampleVisible.value = false
+    ElMessage.success('样品实测值已保存并完成自动判定')
+    await loadInspections()
+  } catch (error) {
+    ElMessage.error(error.message || '样品实测值保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
 async function concludeInspection() {
   if (!detail.value) return
   try {
@@ -527,7 +661,13 @@ async function concludeInspection() {
 
 function openReview() {
   if (!detail.value) return
-  reviewForm.action = detail.value.stage === 'IQC' ? '入库放行' : '放行'
+  if (detail.value.stage === 'IQC') {
+    reviewForm.action = '入库放行'
+  } else if (detail.value.stage === 'FQC') {
+    reviewForm.action = detail.value.conclusion === '不合格' ? '隔离' : '放行'
+  } else {
+    reviewForm.action = '放行'
+  }
   reviewForm.remark = ''
   reviewVisible.value = true
 }
@@ -660,8 +800,9 @@ async function submitDefectCode() {
   }
 }
 
-function reviewActions(stage) {
+function reviewActions(stage, conclusion) {
   if (stage === 'IQC') return ['入库放行', '特采接收', '隔离']
+  if (stage === 'FQC') return conclusion === '不合格' ? ['隔离'] : ['放行']
   return ['放行', '暂缓放行', '拒放出货']
 }
 
@@ -695,8 +836,10 @@ onMounted(loadAll)
       </article>
       <article class="erp-summary-card quality-summary-success">
         <span>批次合格率</span>
-        <strong>{{ currentPassRate.toFixed(2) }}%</strong>
-        <small>已形成批次结论的单据</small>
+        <strong>{{ passRateText(currentPassRate, summary.concludedInspections) }}</strong>
+        <small>
+          {{ hasConcludedInspections ? '已形成批次结论的单据' : '暂无已判定批次' }}
+        </small>
       </article>
       <article class="erp-summary-card quality-summary-danger">
         <span>开放不良</span>
@@ -755,7 +898,7 @@ onMounted(loadAll)
                 </div>
                 <div>
                   <span>开放不良占比</span>
-                  <strong>{{ openDefectRatio }}%</strong>
+                  <strong>{{ hasConcludedInspections ? `${openDefectRatio}%` : '—' }}</strong>
                 </div>
               </div>
               <p class="erp-quick-note">
@@ -837,6 +980,11 @@ onMounted(loadAll)
             <el-table-column label="环节" width="105">
               <template #default="{ row }">
                 <el-tag effect="plain">{{ row.stage }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="检验方案" min-width="145">
+              <template #default="{ row }">
+                {{ row.planCode ? `${row.planCode} V${row.planVersion}` : '通用标准' }}
               </template>
             </el-table-column>
             <el-table-column label="来源单据" min-width="150">
@@ -975,6 +1123,10 @@ onMounted(loadAll)
             :total="ledgerPage.total"
             @change="changeLedgerPage"
           />
+        </el-tab-pane>
+
+        <el-tab-pane label="检验方案" name="plans">
+          <QualityPlanManager :can-edit="canEdit" @changed="loadDictionaries" />
         </el-tab-pane>
 
         <el-tab-pane label="检验标准" name="standards">
@@ -1120,7 +1272,7 @@ onMounted(loadAll)
       append-to-body
     >
       <p class="erp-quick-note quality-dialog-note">
-        选择来源单据后，系统会按检验环节和工序自动复制启用中的检验标准。来源单据可以为草稿或已过账状态。
+        选择来源单据后，系统优先匹配产品、物料、客户、供应商和工序对应的生效方案，并冻结方案版本与检验项目；未匹配时沿用通用检验标准。
       </p>
       <div class="form-grid form-grid-2">
         <el-form-item label="检验环节" required>
@@ -1140,6 +1292,27 @@ onMounted(loadAll)
             style="width: 100%"
           />
         </el-form-item>
+        <el-form-item label="检验方案" class="quality-span-2">
+          <el-select
+            v-model="createForm.planId"
+            clearable
+            filterable
+            placeholder="可手工指定当前生效方案"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="plan in availablePlans"
+              :key="plan.id"
+              :label="`${plan.planCode} V${plan.versionNo} · ${plan.planName}`"
+              :value="plan.id"
+            >
+              <div class="quality-source-option">
+                <strong>{{ plan.planCode }} V{{ plan.versionNo }}</strong>
+                <span>{{ plan.planName }} · {{ plan.samplePlan || '未配置抽样规则' }}</span>
+              </div>
+            </el-option>
+          </el-select>
+        </el-form-item>
         <el-form-item label="来源单据" required class="quality-span-2">
           <el-select
             v-model="createForm.sourceOptionId"
@@ -1155,18 +1328,28 @@ onMounted(loadAll)
             <el-option
               v-for="source in sourceOptions"
               :key="source.id"
-              :label="`${source.sourceNo} · ${source.itemCode || ''} ${source.itemName || ''} · ${source.partnerName || ''}`"
+              :label="`${source.sourceNo} · ${source.batchNo || ''} · ${source.itemCode || ''} ${source.itemName || ''} · ${source.partnerName || ''}`"
               :value="source.id"
             >
               <div class="quality-source-option">
-                <strong>{{ source.sourceNo }} · {{ source.itemCode }}</strong>
+                <strong>
+                  {{ source.sourceNo }}
+                  <template v-if="source.batchNo"> · 批次 {{ source.batchNo }}</template>
+                  · {{ source.itemCode }}
+                </strong>
                 <span>{{ source.itemName }} · {{ source.partnerName || '生产部' }}</span>
               </div>
             </el-option>
           </el-select>
         </el-form-item>
         <el-form-item v-if="createForm.stage === 'IPQC'" label="巡检工序" required>
-          <el-select v-model="createForm.process" filterable allow-create style="width: 100%">
+          <el-select
+            v-model="createForm.process"
+            filterable
+            allow-create
+            style="width: 100%"
+            @change="sourceChanged(createForm.sourceOptionId)"
+          >
             <el-option label="卷绕/装配" value="卷绕/装配" />
             <el-option label="含浸" value="含浸" />
             <el-option label="组立" value="组立" />
@@ -1248,6 +1431,9 @@ onMounted(loadAll)
               {{ detail.conclusion || '待汇总' }}
             </el-tag>
             <small>{{ detail.status }}</small>
+            <small v-if="detail.planCode">
+              方案 {{ detail.planCode }} V{{ detail.planVersion }}
+            </small>
           </div>
         </div>
 
@@ -1267,7 +1453,11 @@ onMounted(loadAll)
               生成批次结论
             </el-button>
             <el-button
-              v-if="canApprove && ['IQC', 'OQC'].includes(detail.stage) && detail.status === '已判定'"
+              v-if="
+                canApprove
+                  && ['IQC', 'FQC', 'OQC'].includes(detail.stage)
+                  && detail.status === '已判定'
+              "
               type="success"
               @click="openReview"
             >
@@ -1281,6 +1471,20 @@ onMounted(loadAll)
           <el-table-column prop="itemName" label="检验项目" min-width="155" />
           <el-table-column prop="standardReq" label="标准要求" min-width="245" show-overflow-tooltip />
           <el-table-column prop="methodTool" label="方法 / 量具" min-width="130" />
+          <el-table-column label="自动判定规则" min-width="155">
+            <template #default="{ row }">
+              {{ limitLabel(row) }}
+              <small v-if="row.targetValue" class="quality-block">
+                目标 {{ row.targetValue }}
+              </small>
+            </template>
+          </el-table-column>
+          <el-table-column label="样品进度" width="95" align="center">
+            <template #default="{ row }">
+              {{ Number(row.sampleCountSaved || 0) }} /
+              {{ Number(row.sampleCount || 0) || '按实' }}
+            </template>
+          </el-table-column>
           <el-table-column label="判定级别" width="95" align="center">
             <template #default="{ row }">
               <el-tag
@@ -1309,10 +1513,21 @@ onMounted(loadAll)
               <span v-else>—</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="canEdit" label="操作" width="76" fixed="right">
+          <el-table-column v-if="canEdit" label="操作" width="125" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="!['已判定', '已审核', '已关闭'].includes(detail.status)"
+                link
+                type="success"
+                @click="openSample(row)"
+              >
+                样品
+              </el-button>
+              <el-button
+                v-if="
+                  !['已判定', '已审核', '已关闭'].includes(detail.status)
+                    && row.valueType !== 'NUMERIC'
+                "
                 link
                 type="primary"
                 @click="openJudge(row)"
@@ -1397,19 +1612,129 @@ onMounted(loadAll)
     </el-dialog>
 
     <el-dialog
+      v-model="sampleVisible"
+      :title="selectedSampleItem ? `样品实测 · ${selectedSampleItem.itemName}` : '样品实测'"
+      width="min(760px, 95vw)"
+      append-to-body
+    >
+      <template v-if="selectedSampleItem">
+        <p class="erp-quick-note quality-dialog-note">
+          标准：{{ selectedSampleItem.standardReq || '—' }}；
+          自动判定：{{ limitLabel(selectedSampleItem) }}；
+          要求样品数：{{ selectedSampleItem.sampleCount || '按实录入' }}。
+        </p>
+        <el-table
+          v-if="selectedSampleItem.samples?.length"
+          :data="selectedSampleItem.samples"
+          size="small"
+          stripe
+          max-height="210"
+          class="quality-sample-list"
+        >
+          <el-table-column prop="sampleNo" label="样品" width="64" />
+          <el-table-column prop="measuredValue" label="实测值" min-width="100" />
+          <el-table-column prop="unit" label="单位" width="80" />
+          <el-table-column label="自动判定" width="88" align="center">
+            <template #default="{ row }">
+              <el-tag
+                :type="row.autoResult === 'OK' ? 'success' : row.autoResult === 'NG' ? 'danger' : 'info'"
+                size="small"
+              >
+                {{ row.autoResult || row.manualResult || '待判' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="defectCode" label="缺陷" width="75" />
+          <el-table-column label="操作" width="65">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="editSample(row)">修改</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="form-grid form-grid-2 quality-sample-form">
+          <el-form-item label="样品序号" required>
+            <el-input-number
+              v-model="sampleForm.sampleNo"
+              :min="1"
+              :max="100"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="样品实测值" required>
+            <el-input-number
+              v-if="selectedSampleItem.valueType === 'NUMERIC'"
+              v-model="sampleForm.numericValue"
+              :controls="false"
+              style="width: 100%"
+            />
+            <el-input
+              v-else
+              v-model="sampleForm.measuredValue"
+              placeholder="例如 合格 / 外观无缺陷"
+            />
+          </el-form-item>
+          <el-form-item
+            v-if="selectedSampleItem.valueType !== 'NUMERIC'"
+            label="人工判定"
+          >
+            <el-radio-group v-model="sampleForm.manualResult">
+              <el-radio-button label="OK">OK</el-radio-button>
+              <el-radio-button label="NG">NG</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="缺陷代码">
+            <el-select v-model="sampleForm.defectCode" clearable filterable style="width: 100%">
+              <el-option
+                v-for="code in filteredJudgeCodes"
+                :key="code.id"
+                :label="`${code.defectCode} · ${code.defectDesc}`"
+                :value="code.defectCode"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="不良数量">
+            <el-input-number
+              v-model="sampleForm.defectQty"
+              :min="0"
+              :precision="4"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="样品备注" class="quality-span-2">
+            <el-input v-model="sampleForm.remark" />
+          </el-form-item>
+        </div>
+      </template>
+      <template #footer>
+        <el-button @click="sampleVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="saving" @click="submitSample">
+          保存并自动判定
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
       v-model="reviewVisible"
-      :title="detail?.stage === 'IQC' ? 'IQC 审核放行' : 'OQC 出货放行'"
+      :title="
+        detail?.stage === 'IQC'
+          ? 'IQC 审核放行'
+          : detail?.stage === 'FQC'
+            ? 'FQC 成品批次审核放行'
+            : 'OQC 出货放行'
+      "
       width="min(560px, 94vw)"
       append-to-body
     >
       <p class="erp-quick-note quality-dialog-note">
-        审核动作会更新单据状态与放行标记。IQC 仅不合格批次可隔离，合格或让步批次可入库放行或特采接收。
+        审核动作会更新单据状态与放行标记。FQC 只释放本次生产完工对应的成品批次；
+        OQC 存在关键项 NG 或拒放出货结论时不得通过普通审核放行。
       </p>
       <div class="form-grid">
         <el-form-item label="审核动作" required>
           <el-select v-model="reviewForm.action" style="width: 100%">
             <el-option
-              v-for="action in reviewActions(detail?.stage)"
+              v-for="action in reviewActions(detail?.stage, detail?.conclusion)"
               :key="action"
               :label="action"
               :value="action"
@@ -2009,6 +2334,15 @@ onMounted(loadAll)
 .quality-detail-actions > div {
   display: flex;
   gap: 8px;
+}
+
+.quality-sample-list {
+  margin-bottom: 16px;
+}
+
+.quality-sample-form {
+  padding-top: 14px;
+  border-top: 1px solid #e8f0f6;
 }
 
 @media (max-width: 1050px) {

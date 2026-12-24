@@ -14,6 +14,7 @@ public class MasterDataOverview {
     private List<MaterialView> materials;
     private List<SupplierView> suppliers;
     private List<CustomerView> customers;
+    private List<CustomerMaterialView> customerMaterials;
     private List<WarehouseView> warehouses;
     private List<BomView> boms;
     private List<UnitView> units;

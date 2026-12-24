@@ -23,6 +23,7 @@ public class WarehouseFreeze {
     private BigDecimal quantity;
     private String status;
     private String sourceNo;
+    private Long sourceLineId;
     private String remark;
     private Timestamp createdAt;
     private Timestamp releasedAt;

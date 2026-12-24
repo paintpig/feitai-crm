@@ -270,6 +270,12 @@
         VALUES (#{receiptId}, #{orderItemId}, #{materialId}, #{quantity}, #{unitPrice})
     </insert>
 
+    <update id="updateReceiptItemBatch">
+        UPDATE pur_receipt_item
+        SET batch_no = #{batchNo}
+        WHERE id = #{id}
+    </update>
+
     <select id="lockedReceipt" resultType="com.feitai.crm.model.purchase.PurchaseReceiptLock">
         SELECT id, receipt_no AS receiptNo, order_id AS orderId,
                warehouse_id AS warehouseId, status

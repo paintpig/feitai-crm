@@ -11,6 +11,7 @@ import com.feitai.crm.model.quality.QualityDefectCode;
 import com.feitai.crm.model.quality.QualityDefectRecord;
 import com.feitai.crm.model.quality.QualityInspectionDetail;
 import com.feitai.crm.model.quality.QualityInspectionView;
+import com.feitai.crm.model.quality.QualityPlan;
 import com.feitai.crm.model.quality.QualityReferences;
 import com.feitai.crm.model.quality.QualityStandardItem;
 import com.feitai.crm.model.quality.QualitySummary;
@@ -81,6 +82,77 @@ public class QualityController {
         return qualityService.updateStandard(id, request, user);
     }
 
+    @GetMapping("/plans")
+    @PreAuthorize("hasAuthority('quality:view')")
+    public List<QualityPlan> plans(
+            @RequestParam(required = false) String stage,
+            @RequestParam(required = false) String status) {
+        return qualityService.plans(stage, status);
+    }
+
+    @GetMapping("/plans/match")
+    @PreAuthorize("hasAuthority('quality:view')")
+    public QualityPlan matchPlan(
+            @RequestParam String stage,
+            @RequestParam(required = false) String materialCode,
+            @RequestParam(required = false) String productModel,
+            @RequestParam(required = false) String customerCode,
+            @RequestParam(required = false) String supplierCode,
+            @RequestParam(required = false) String process) {
+        return qualityService.matchPlan(
+                stage, materialCode, productModel,
+                customerCode, supplierCode, process);
+    }
+
+    @GetMapping("/plans/{id}")
+    @PreAuthorize("hasAuthority('quality:view')")
+    public QualityPlan plan(@PathVariable Long id) {
+        return qualityService.plan(id);
+    }
+
+    @PostMapping("/plans")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('quality:edit')")
+    public QualityPlan createPlan(
+            @Valid @RequestBody QualityDtos.PlanSaveRequest request,
+            @AuthenticationPrincipal CurrentUser user) {
+        return qualityService.createPlan(request, user);
+    }
+
+    @PutMapping("/plans/{id}")
+    @PreAuthorize("hasAuthority('quality:edit')")
+    public QualityPlan updatePlan(
+            @PathVariable Long id,
+            @Valid @RequestBody QualityDtos.PlanSaveRequest request,
+            @AuthenticationPrincipal CurrentUser user) {
+        return qualityService.updatePlan(id, request, user);
+    }
+
+    @PostMapping("/plans/{id}/versions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('quality:edit')")
+    public QualityPlan createPlanVersion(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CurrentUser user) {
+        return qualityService.createPlanVersion(id, user);
+    }
+
+    @PostMapping("/plans/{id}/activate")
+    @PreAuthorize("hasAuthority('quality:edit')")
+    public QualityPlan activatePlan(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CurrentUser user) {
+        return qualityService.activatePlan(id, user);
+    }
+
+    @PostMapping("/plans/{id}/retire")
+    @PreAuthorize("hasAuthority('quality:edit')")
+    public QualityPlan retirePlan(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CurrentUser user) {
+        return qualityService.retirePlan(id, user);
+    }
+
     @GetMapping("/defects")
     @PreAuthorize("hasAuthority('quality:view')")
     public List<QualityDefectCode> defects(
@@ -144,6 +216,17 @@ public class QualityController {
             @Valid @RequestBody QualityDtos.JudgeRequest request,
             @AuthenticationPrincipal CurrentUser user) {
         return qualityService.judge(stage, id, itemId, request, user);
+    }
+
+    @PostMapping("/inspections/{stage}/{id}/items/{itemId}/samples")
+    @PreAuthorize("hasAuthority('quality:edit')")
+    public QualityInspectionDetail saveSample(
+            @PathVariable String stage,
+            @PathVariable Long id,
+            @PathVariable Long itemId,
+            @Valid @RequestBody QualityDtos.SampleRequest request,
+            @AuthenticationPrincipal CurrentUser user) {
+        return qualityService.saveSample(stage, id, itemId, request, user);
     }
 
     @PostMapping("/inspections/{stage}/{id}/conclude")

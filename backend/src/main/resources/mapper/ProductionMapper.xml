@@ -5,9 +5,17 @@
 <mapper namespace="com.feitai.crm.mapper.ProductionMapper">
 
     <sql id="workOrderView">
-        SELECT w.id, w.work_order_no AS workOrderNo, w.product_id AS productId,
+        SELECT w.id, w.work_order_no AS workOrderNo,
+               w.production_batch_no AS productionBatchNo,
+               w.source_order_id AS sourceOrderId, so.order_no AS sourceOrderNo,
+               w.product_id AS productId,
                m.material_code AS productCode, m.material_name AS productName,
                w.bom_id AS bomId, b.bom_code AS bomCode,
+               w.route_id AS routeId, r.route_code AS routeCode,
+               r.route_name AS routeName, w.route_version AS routeVersion,
+               w.workshop_id AS workshopId, ws.workshop_name AS workshopName,
+               w.line_id AS lineId, pl.line_name AS lineName,
+               w.shift_id AS shiftId, sh.shift_name AS shiftName,
                w.planned_quantity AS plannedQuantity, w.completed_quantity AS completedQuantity,
                w.start_date AS startDate, w.due_date AS dueDate, w.priority, w.status,
                w.default_warehouse_id AS warehouseId, wh.warehouse_name AS warehouseName,
@@ -19,6 +27,11 @@
         JOIN erp_material m ON m.id = w.product_id
         JOIN erp_bom b ON b.id = w.bom_id
         JOIN erp_warehouse wh ON wh.id = w.default_warehouse_id
+        LEFT JOIN sal_order so ON so.id = w.source_order_id
+        LEFT JOIN erp_route r ON r.id = w.route_id
+        LEFT JOIN erp_workshop ws ON ws.id = w.workshop_id
+        LEFT JOIN erp_production_line pl ON pl.id = w.line_id
+        LEFT JOIN erp_shift sh ON sh.id = w.shift_id
         LEFT JOIN (
             SELECT work_order_id,
                    COUNT(*) AS material_count,
@@ -32,9 +45,14 @@
         LEFT JOIN (
             SELECT work_order_id, MAX(process_total) AS reported_quantity
             FROM (
-                SELECT work_order_id, process_name, SUM(good_quantity) AS process_total
+                SELECT work_order_id,
+                       CASE WHEN step_no IS NULL
+                            THEN CONCAT('NAME:', process_name)
+                            ELSE CONCAT('STEP:', step_no)
+                       END AS process_key,
+                       SUM(good_quantity) AS process_total
                 FROM mo_process_report
-                GROUP BY work_order_id, process_name
+                GROUP BY work_order_id, process_key
             ) process_totals
             GROUP BY work_order_id
         ) r ON r.work_order_id = w.id
@@ -44,6 +62,7 @@
         <include refid="workOrderView"/>
         <if test="keyword != null">
             WHERE w.work_order_no LIKE #{keyword}
+               OR w.production_batch_no LIKE #{keyword}
                OR m.material_code LIKE #{keyword}
                OR m.material_name LIKE #{keyword}
         </if>
@@ -57,6 +76,7 @@
         JOIN erp_material m ON m.id = w.product_id
         <if test="keyword != null">
             WHERE w.work_order_no LIKE #{keyword}
+               OR w.production_batch_no LIKE #{keyword}
                OR m.material_code LIKE #{keyword}
                OR m.material_name LIKE #{keyword}
         </if>
@@ -87,9 +107,207 @@
     </select>
 
     <select id="reports" resultType="com.feitai.crm.model.production.ProductionReport">
-        SELECT id, process_name AS processName, report_date AS reportDate,
-               good_quantity AS goodQuantity, defect_quantity AS defectQuantity, remark
-        FROM mo_process_report WHERE work_order_id = #{workOrderId} ORDER BY id DESC
+        SELECT report.id, report.route_item_id AS routeItemId, report.step_no AS stepNo,
+               report.process_code AS processCode, report.process_name AS processName,
+               report.report_date AS reportDate, report.input_quantity AS inputQuantity,
+               report.good_quantity AS goodQuantity,
+               report.defect_quantity AS defectQuantity,
+               report.rework_quantity AS reworkQuantity,
+               report.scrap_quantity AS scrapQuantity,
+               report.equipment_id AS equipmentId,
+               equip.equipment_name AS equipmentName,
+               report.workstation, report.shift_id AS shiftId,
+               shift.shift_name AS shiftName,
+               report.started_at AS startedAt, report.ended_at AS endedAt, report.remark
+        FROM mo_process_report report
+        LEFT JOIN erp_equipment equip ON equip.id = report.equipment_id
+        LEFT JOIN erp_shift shift ON shift.id = report.shift_id
+        WHERE report.work_order_id = #{workOrderId}
+        ORDER BY COALESCE(report.step_no, 2147483647), report.id DESC
+    </select>
+
+    <select id="routes" resultType="com.feitai.crm.model.production.ProductionRouteView">
+        SELECT route.id, route.route_code AS routeCode, route.route_name AS routeName,
+               route.product_id AS productId, material.material_code AS productCode,
+               material.material_name AS productName, route.version_no AS versionNo,
+               route.effective_date AS effectiveDate, route.expiry_date AS expiryDate,
+               route.workshop_id AS workshopId, workshop.workshop_name AS workshopName,
+               route.line_id AS lineId, production_line.line_name AS lineName,
+               route.status, route.remark
+        FROM erp_route route
+        JOIN erp_material material ON material.id = route.product_id
+        LEFT JOIN erp_workshop workshop ON workshop.id = route.workshop_id
+        LEFT JOIN erp_production_line production_line ON production_line.id = route.line_id
+        <where>
+            <if test="productId != null">
+                route.product_id = #{productId}
+            </if>
+        </where>
+        ORDER BY material.material_code, route.updated_at DESC, route.id DESC
+    </select>
+
+    <select id="routeItems" resultType="com.feitai.crm.model.production.ProductionRouteItemView">
+        SELECT item.id, item.route_id AS routeId, item.process_id AS processId,
+               COALESCE(NULLIF(item.process_code, ''), process.process_code) AS processCode,
+               COALESCE(NULLIF(item.process_name, ''), process.process_name) AS processName,
+               item.step_no AS stepNo, item.standard_minutes AS standardMinutes,
+               item.is_key_step AS keyStep, item.is_qc_step AS qcStep,
+               item.equipment_type AS equipmentType,
+               item.standard_parameters AS standardParameters, item.remark
+        FROM erp_route_item item
+        JOIN erp_route route ON route.id = item.route_id
+        LEFT JOIN erp_process process ON process.id = item.process_id
+        <where>
+            <if test="productId != null">
+                route.product_id = #{productId}
+            </if>
+        </where>
+        ORDER BY item.route_id, item.step_no
+    </select>
+
+    <select id="processes" resultType="com.feitai.crm.model.production.ProductionReference">
+        SELECT id, process_code AS code, process_name AS name
+        FROM erp_process WHERE status = 1 ORDER BY process_code
+    </select>
+
+    <select id="workshops" resultType="com.feitai.crm.model.production.ProductionReference">
+        SELECT id, workshop_code AS code, workshop_name AS name
+        FROM erp_workshop WHERE status = 1 ORDER BY workshop_code
+    </select>
+
+    <select id="productionLines" resultType="com.feitai.crm.model.production.ProductionReference">
+        SELECT id, line_code AS code, line_name AS name, workshop_id AS parentId
+        FROM erp_production_line WHERE status = 1 ORDER BY workshop_id, line_code
+    </select>
+
+    <select id="shifts" resultType="com.feitai.crm.model.production.ProductionReference">
+        SELECT id, shift_code AS code, shift_name AS name
+        FROM erp_shift WHERE status = 1 ORDER BY start_time, shift_code
+    </select>
+
+    <select id="equipment" resultType="com.feitai.crm.model.production.ProductionReference">
+        SELECT id, equipment_code AS code, equipment_name AS name, workshop_id AS parentId
+        FROM erp_equipment WHERE status = 1 ORDER BY equipment_code
+    </select>
+
+    <select id="sourceOrders" resultType="com.feitai.crm.model.production.ProductionSourceOrderReference">
+        SELECT orders.id, orders.order_no AS orderNo, customer.customer_name AS customerName,
+               orders.order_date AS orderDate, orders.delivery_date AS deliveryDate, orders.status
+        FROM sal_order orders
+        JOIN erp_customer customer ON customer.id = orders.customer_id
+        WHERE orders.status NOT IN ('CANCELLED', 'CLOSED')
+        <if test="keyword != null">
+            AND (orders.order_no LIKE #{keyword}
+                 OR customer.customer_name LIKE #{keyword})
+        </if>
+        ORDER BY orders.id DESC
+        LIMIT 100
+    </select>
+
+    <select id="routeCodeVersionCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_route
+        WHERE route_code = #{routeCode} AND version_no = #{versionNo}
+    </select>
+
+    <select id="activeProcessCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_process WHERE id = #{id} AND status = 1
+    </select>
+
+    <insert id="insertRoute">
+        INSERT INTO erp_route
+            (route_code, route_name, product_id, version_no, effective_date, expiry_date,
+             workshop_id, line_id, status, remark)
+        VALUES (#{routeCode}, #{routeName}, #{productId}, #{versionNo}, #{effectiveDate},
+                #{expiryDate}, #{workshopId}, #{lineId}, #{status}, #{remark})
+    </insert>
+
+    <select id="findRouteIdByCodeVersion" resultType="java.lang.Long">
+        SELECT id FROM erp_route
+        WHERE route_code = #{routeCode} AND version_no = #{versionNo}
+    </select>
+
+    <insert id="insertRouteItem">
+        INSERT INTO erp_route_item
+            (route_id, process_id, process_code, process_name, step_no, standard_minutes,
+             is_key_step, is_qc_step, equipment_type, standard_parameters, remark)
+        SELECT #{routeId}, process.id, process.process_code, process.process_name,
+               #{stepNo}, COALESCE(#{standardMinutes}, process.standard_minutes),
+               #{keyStep}, #{qcStep}, #{equipmentType}, #{standardParameters}, #{remark}
+        FROM erp_process process
+        WHERE process.id = #{processId} AND process.status = 1
+    </insert>
+
+    <select id="activeRouteForProduct"
+            resultType="com.feitai.crm.model.production.ProductionRouteView">
+        SELECT route.id, route.route_code AS routeCode, route.route_name AS routeName,
+               route.product_id AS productId, material.material_code AS productCode,
+               material.material_name AS productName, route.version_no AS versionNo,
+               route.effective_date AS effectiveDate, route.expiry_date AS expiryDate,
+               route.workshop_id AS workshopId, route.line_id AS lineId,
+               route.status, route.remark
+        FROM erp_route route
+        JOIN erp_material material ON material.id = route.product_id
+        WHERE route.product_id = #{productId}
+          AND route.status = 1
+          AND (route.effective_date IS NULL OR route.effective_date &lt;= CURRENT_DATE)
+          AND (route.expiry_date IS NULL OR route.expiry_date &gt;= CURRENT_DATE)
+        <if test="routeId != null">
+          AND route.id = #{routeId}
+        </if>
+        ORDER BY route.updated_at DESC, route.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="routeSnapshotSource"
+            resultType="com.feitai.crm.model.production.RouteSnapshotSource">
+        SELECT item.id, item.process_id AS processId,
+               COALESCE(NULLIF(item.process_code, ''), process.process_code) AS processCode,
+               COALESCE(NULLIF(item.process_name, ''), process.process_name) AS processName,
+               item.step_no AS stepNo, item.standard_minutes AS standardMinutes,
+               item.is_key_step AS keyStep, item.is_qc_step AS qcStep,
+               item.equipment_type AS equipmentType,
+               item.standard_parameters AS standardParameters, item.remark
+        FROM erp_route_item item
+        LEFT JOIN erp_process process ON process.id = item.process_id
+        WHERE item.route_id = #{routeId}
+        ORDER BY item.step_no
+    </select>
+
+    <select id="productionBatchCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM mo_work_order WHERE production_batch_no = #{productionBatchNo}
+    </select>
+
+    <select id="sourceOrderItemId" resultType="java.lang.Long">
+        SELECT MIN(item.id)
+        FROM sal_order orders
+        JOIN sal_order_item item ON item.order_id = orders.id
+        WHERE orders.id = #{sourceOrderId}
+          AND item.material_id = #{productId}
+          AND orders.status NOT IN ('CANCELLED', 'CLOSED')
+    </select>
+
+    <select id="activeWorkshopCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_workshop WHERE id = #{id} AND status = 1
+    </select>
+
+    <select id="activeLineCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_production_line
+        WHERE id = #{id} AND status = 1
+        <if test="workshopId != null">
+            AND workshop_id = #{workshopId}
+        </if>
+    </select>
+
+    <select id="activeShiftCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_shift WHERE id = #{id} AND status = 1
+    </select>
+
+    <select id="activeEquipmentCount" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM erp_equipment
+        WHERE id = #{id} AND status = 1
+        <if test="workshopId != null">
+            AND (workshop_id IS NULL OR workshop_id = #{workshopId})
+        </if>
     </select>
 
     <select id="activeBomMatchCount" resultType="java.lang.Integer">
@@ -100,10 +318,14 @@
 
     <insert id="insertWorkOrder">
         INSERT INTO mo_work_order
-            (work_order_no, product_id, bom_id, planned_quantity, completed_quantity,
-             start_date, due_date, priority, status, default_warehouse_id, remark, created_by)
-        VALUES (#{workOrderNo}, #{productId}, #{bomId}, #{plannedQuantity}, 0,
-                #{startDate}, #{dueDate}, #{priority}, 'DRAFT', #{warehouseId}, #{remark}, #{createdBy})
+            (work_order_no, production_batch_no, source_order_id, source_order_item_id,
+             product_id, bom_id, route_id, route_version, workshop_id, line_id, shift_id,
+             planned_quantity, completed_quantity, start_date, due_date, priority, status,
+             default_warehouse_id, remark, created_by)
+        VALUES (#{workOrderNo}, #{productionBatchNo}, #{sourceOrderId}, #{sourceOrderItemId},
+                #{productId}, #{bomId}, #{routeId}, #{routeVersion}, #{workshopId}, #{lineId},
+                #{shiftId}, #{plannedQuantity}, 0, #{startDate}, #{dueDate}, #{priority},
+                'DRAFT', #{warehouseId}, #{remark}, #{createdBy})
     </insert>
 
     <select id="findWorkOrderIdByNo" resultType="java.lang.Long">
@@ -112,9 +334,14 @@
 
     <select id="bomSnapshotSource" resultType="com.feitai.crm.model.production.BomSnapshotSource">
         SELECT i.material_id AS materialId, i.quantity, i.loss_rate AS lossRate,
+               b.base_output_quantity AS baseOutputQuantity,
                m.standard_cost AS standardCost
-        FROM erp_bom_item i JOIN erp_material m ON m.id = i.material_id
-        WHERE i.bom_id = #{bomId} ORDER BY i.sort_no, i.id
+        FROM erp_bom_item i
+        JOIN erp_material m ON m.id = i.material_id
+        JOIN erp_bom b ON b.id = i.bom_id
+        WHERE i.bom_id = #{bomId}
+          AND (i.substitute_group IS NULL OR i.substitute_group = '' OR i.primary_flag = 1)
+        ORDER BY i.sort_no, i.id
     </select>
 
     <insert id="insertBomSnapshot">
@@ -123,10 +350,44 @@
         VALUES (#{workOrderId}, #{materialId}, #{requiredQuantity}, 0, #{unitCost})
     </insert>
 
+    <insert id="insertWorkOrderRoute">
+        INSERT INTO mo_work_order_route
+            (work_order_id, route_id, route_item_id, step_no, process_id, process_code,
+             process_name, standard_minutes, is_key_step, is_qc_step, equipment_type,
+             standard_parameters, remark)
+        VALUES (#{workOrderId}, #{routeId}, #{routeItemId}, #{stepNo}, #{processId},
+                #{processCode}, #{processName}, #{standardMinutes}, #{keyStep}, #{qcStep},
+                #{equipmentType}, #{standardParameters}, #{remark})
+    </insert>
+
+    <select id="workOrderRouteSteps"
+            resultType="com.feitai.crm.model.production.WorkOrderRouteStep">
+        SELECT route.id, route.route_item_id AS routeItemId, route.step_no AS stepNo,
+               route.process_id AS processId, route.process_code AS processCode,
+               route.process_name AS processName, route.standard_minutes AS standardMinutes,
+               route.is_key_step AS keyStep, route.is_qc_step AS qcStep,
+               route.equipment_type AS equipmentType,
+               route.standard_parameters AS standardParameters, route.remark,
+               COALESCE(report.reported_quantity, 0) AS reportedQuantity
+        FROM mo_work_order_route route
+        LEFT JOIN (
+            SELECT step_no, SUM(good_quantity) AS reported_quantity
+            FROM mo_process_report
+            WHERE work_order_id = #{workOrderId} AND step_no IS NOT NULL
+            GROUP BY step_no
+        ) report ON report.step_no = route.step_no
+        WHERE route.work_order_id = #{workOrderId}
+        ORDER BY route.step_no
+    </select>
+
     <select id="lockedOrder" resultType="com.feitai.crm.model.production.ProductionWorkOrderLock">
-        SELECT id, product_id AS productId, planned_quantity AS plannedQuantity,
+        SELECT id, work_order_no AS workOrderNo,
+               production_batch_no AS productionBatchNo,
+               product_id AS productId, planned_quantity AS plannedQuantity,
                completed_quantity AS completedQuantity,
-               default_warehouse_id AS warehouseId, status
+               default_warehouse_id AS warehouseId, route_id AS routeId,
+               route_version AS routeVersion, workshop_id AS workshopId,
+               line_id AS lineId, shift_id AS shiftId, status
         FROM mo_work_order WHERE id = #{id} FOR UPDATE
     </select>
 
@@ -160,6 +421,20 @@
         VALUES (#{issueId}, #{snapshotId}, #{materialId}, #{quantity})
     </insert>
 
+    <select id="findIssueItemId" resultType="java.lang.Long">
+        SELECT id FROM mo_issue_item
+        WHERE issue_id = #{issueId} AND snapshot_id = #{snapshotId}
+        ORDER BY id DESC LIMIT 1
+    </select>
+
+    <insert id="insertIssueLot">
+        INSERT INTO mo_issue_lot
+            (issue_item_id, work_order_id, material_id, stock_id, warehouse_id,
+             location_id, batch_no, quantity, unit_cost)
+        VALUES (#{issueItemId}, #{workOrderId}, #{materialId}, #{stockId}, #{warehouseId},
+                #{locationId}, #{batchNo}, #{quantity}, #{unitCost})
+    </insert>
+
     <update id="addIssuedQuantity">
         UPDATE mo_bom_snapshot SET issued_quantity = issued_quantity + #{quantity}
         WHERE id = #{snapshotId}
@@ -172,19 +447,33 @@
     <select id="reportedGoodQuantity" resultType="java.math.BigDecimal">
         SELECT COALESCE(MAX(process_total), 0)
         FROM (
-            SELECT process_name, SUM(good_quantity) AS process_total
+            SELECT CASE WHEN step_no IS NULL
+                        THEN CONCAT('NAME:', process_name)
+                        ELSE CONCAT('STEP:', step_no)
+                   END AS process_key,
+                   SUM(good_quantity) AS process_total
             FROM mo_process_report
             WHERE work_order_id = #{workOrderId}
-            GROUP BY process_name
+            GROUP BY process_key
         ) process_totals
+    </select>
+
+    <select id="reportedStepGoodQuantity" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(good_quantity), 0)
+        FROM mo_process_report
+        WHERE work_order_id = #{workOrderId} AND step_no = #{stepNo}
     </select>
 
     <insert id="insertReport">
         INSERT INTO mo_process_report
-            (work_order_id, process_name, report_date, good_quantity, defect_quantity,
-             operator_employee_id, remark, created_by)
-        VALUES (#{workOrderId}, #{processName}, #{reportDate}, #{goodQuantity},
-                #{defectQuantity}, #{operatorEmployeeId}, #{remark}, #{createdBy})
+            (work_order_id, route_item_id, step_no, process_code, process_name,
+             report_date, input_quantity, good_quantity, defect_quantity,
+             rework_quantity, scrap_quantity, operator_employee_id, equipment_id,
+             workstation, shift_id, started_at, ended_at, remark, created_by)
+        VALUES (#{workOrderId}, #{routeItemId}, #{stepNo}, #{processCode}, #{processName},
+                #{reportDate}, #{inputQuantity}, #{goodQuantity}, #{defectQuantity},
+                #{reworkQuantity}, #{scrapQuantity}, #{operatorEmployeeId}, #{equipmentId},
+                #{workstation}, #{shiftId}, #{startedAt}, #{endedAt}, #{remark}, #{createdBy})
     </insert>
 
     <select id="materialStandardCost" resultType="java.math.BigDecimal">
@@ -193,10 +482,11 @@
 
     <insert id="insertFinish">
         INSERT INTO mo_finish
-            (finish_no, work_order_id, finish_date, warehouse_id, location_id, batch_no,
-             total_cost, status, remark, created_by)
-        VALUES (#{finishNo}, #{workOrderId}, #{finishDate}, #{warehouseId}, #{locationId},
-                #{batchNo}, #{totalCost}, 'POSTED', #{remark}, #{createdBy})
+            (finish_no, work_order_id, production_batch_no, finish_date, warehouse_id,
+             location_id, batch_no, total_cost, status, remark, created_by)
+        VALUES (#{finishNo}, #{workOrderId}, #{productionBatchNo}, #{finishDate},
+                #{warehouseId}, #{locationId}, #{batchNo}, #{totalCost}, 'POSTED',
+                #{remark}, #{createdBy})
     </insert>
 
     <select id="findFinishIdByNo" resultType="java.lang.Long">
@@ -219,6 +509,63 @@
 
     <select id="activeWarehouseCount" resultType="java.lang.Integer">
         SELECT COUNT(*) FROM erp_warehouse WHERE id = #{id} AND deleted = 0 AND status = 1
+    </select>
+
+    <select id="issueLots" resultType="com.feitai.crm.model.production.ProductionIssueLot">
+        SELECT lot.id, lot.issue_item_id AS issueItemId, issue.issue_no AS issueNo,
+               material.material_code AS materialCode, material.material_name AS materialName,
+               lot.stock_id AS stockId, lot.warehouse_id AS warehouseId,
+               warehouse.warehouse_name AS warehouseName, lot.location_id AS locationId,
+               COALESCE(location.location_code, '-') AS locationCode,
+               lot.batch_no AS batchNo, lot.quantity, lot.unit_cost AS unitCost,
+               lot.created_at AS createdAt
+        FROM mo_issue_lot lot
+        JOIN mo_issue_item issue_item ON issue_item.id = lot.issue_item_id
+        JOIN mo_issue issue ON issue.id = issue_item.issue_id
+        JOIN erp_material material ON material.id = lot.material_id
+        JOIN erp_warehouse warehouse ON warehouse.id = lot.warehouse_id
+        LEFT JOIN erp_location location ON location.id = lot.location_id
+        WHERE lot.work_order_id = #{workOrderId}
+        ORDER BY issue.id, material.material_code, lot.id
+    </select>
+
+    <select id="finishedLots"
+            resultType="com.feitai.crm.model.production.ProductionFinishedLot">
+        SELECT finish.id AS finishId, finish.finish_no AS finishNo,
+               finish.production_batch_no AS productionBatchNo,
+               finish.batch_no AS finishedBatchNo, finish.finish_date AS finishDate,
+               SUM(item.quantity) AS quantity, finish.warehouse_id AS warehouseId,
+               finish.location_id AS locationId,
+               COALESCE(location.location_code, '-') AS locationCode
+        FROM mo_finish finish
+        JOIN mo_finish_item item ON item.finish_id = finish.id
+        LEFT JOIN erp_location location ON location.id = finish.location_id
+        WHERE finish.work_order_id = #{workOrderId}
+        GROUP BY finish.id, finish.finish_no, finish.production_batch_no, finish.batch_no,
+                 finish.finish_date, finish.warehouse_id, finish.location_id, location.location_code
+        ORDER BY finish.id
+    </select>
+
+    <select id="traceWorkOrder" resultType="com.feitai.crm.model.production.WorkOrderView">
+        <include refid="workOrderView"/>
+        WHERE w.production_batch_no = #{batchNo}
+           OR EXISTS (
+               SELECT 1 FROM mo_finish finish
+               WHERE finish.work_order_id = w.id AND finish.batch_no = #{batchNo}
+           )
+        ORDER BY w.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="traceWorkOrdersByRawBatch"
+            resultType="com.feitai.crm.model.production.WorkOrderView">
+        <include refid="workOrderView"/>
+        WHERE EXISTS (
+            SELECT 1 FROM mo_issue_lot issue_lot
+            WHERE issue_lot.work_order_id = w.id
+              AND issue_lot.batch_no = #{batchNo}
+        )
+        ORDER BY w.id DESC
     </select>
 
 </mapper>

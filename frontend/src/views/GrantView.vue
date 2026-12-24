@@ -94,7 +94,11 @@ function openEditGrant(grant, index) {
 }
 
 async function submitGrant() {
-  await grantFormRef.value.validate()
+  try {
+    await grantFormRef.value.validate()
+  } catch {
+    return
+  }
   if (['ORG', 'ORG_TREE'].includes(grantForm.dataScopeType) && !grantForm.grantOrgId) {
     ElMessage.warning('请选择授权生效组织')
     return

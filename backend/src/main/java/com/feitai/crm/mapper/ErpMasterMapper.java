@@ -4,8 +4,10 @@ import java.math.BigDecimal;
 import java.sql.Date;
 import java.util.List;
 
+import com.feitai.crm.dto.ErpDtos;
 import com.feitai.crm.model.master.BomItemView;
 import com.feitai.crm.model.master.BomView;
+import com.feitai.crm.model.master.CustomerMaterialView;
 import com.feitai.crm.model.master.CustomerView;
 import com.feitai.crm.model.master.MaterialCategory;
 import com.feitai.crm.model.master.MaterialView;
@@ -18,40 +20,49 @@ public interface ErpMasterMapper {
 
     List<UnitView> units();
 
+    UnitView findActiveUnitById(@Param("id") Long id);
+
+    UnitView findActiveUnitByCode(@Param("unitCode") String unitCode);
+
     List<MaterialCategory> categories();
+
+    MaterialCategory findCategory(@Param("id") Long id);
+
+    Long findCategoryIdByCode(
+            @Param("categoryCode") String categoryCode,
+            @Param("excludeId") Long excludeId);
+
+    int insertCategory(@Param("request") ErpDtos.MaterialCategoryRequest request,
+            @Param("levelNo") Integer levelNo);
+
+    int updateCategory(
+            @Param("id") Long id,
+            @Param("request") ErpDtos.MaterialCategoryRequest request,
+            @Param("levelNo") Integer levelNo);
+
+    Integer categoryChildCount(@Param("id") Long id);
+
+    Integer categoryMaterialCount(@Param("id") Long id);
+
+    int deleteCategory(
+            @Param("id") Long id,
+            @Param("levelNo") Integer levelNo);
 
     List<MaterialView> materials();
 
-    int insertMaterial(
-            @Param("materialCode") String materialCode,
-            @Param("materialName") String materialName,
-            @Param("specification") String specification,
-            @Param("categoryId") Long categoryId,
-            @Param("materialType") String materialType,
-            @Param("unitCode") String unitCode,
-            @Param("standardCost") BigDecimal standardCost,
-            @Param("salePrice") BigDecimal salePrice,
-            @Param("safetyStock") BigDecimal safetyStock,
-            @Param("status") Integer status,
-            @Param("remark") String remark);
+    int insertMaterial(@Param("request") ErpDtos.MaterialRequest request);
 
     int updateMaterial(
             @Param("id") Long id,
-            @Param("materialCode") String materialCode,
-            @Param("materialName") String materialName,
-            @Param("specification") String specification,
-            @Param("categoryId") Long categoryId,
-            @Param("materialType") String materialType,
-            @Param("unitCode") String unitCode,
-            @Param("standardCost") BigDecimal standardCost,
-            @Param("salePrice") BigDecimal salePrice,
-            @Param("safetyStock") BigDecimal safetyStock,
-            @Param("status") Integer status,
-            @Param("remark") String remark);
+            @Param("request") ErpDtos.MaterialRequest request);
+
+    int syncMaterialCompatibility(@Param("id") Long id);
 
     Long findMaterialIdByCode(@Param("materialCode") String materialCode);
 
     Long findMaterialId(@Param("id") Long id);
+
+    String findMaterialType(@Param("id") Long id);
 
     Integer materialUsageCount(@Param("id") Long id);
 
@@ -62,6 +73,7 @@ public interface ErpMasterMapper {
     int insertSupplier(
             @Param("supplierCode") String supplierCode,
             @Param("supplierName") String supplierName,
+            @Param("materialCode") String materialCode,
             @Param("contactName") String contactName,
             @Param("mobile") String mobile,
             @Param("email") String email,
@@ -73,6 +85,7 @@ public interface ErpMasterMapper {
             @Param("id") Long id,
             @Param("supplierCode") String supplierCode,
             @Param("supplierName") String supplierName,
+            @Param("materialCode") String materialCode,
             @Param("contactName") String contactName,
             @Param("mobile") String mobile,
             @Param("email") String email,
@@ -81,6 +94,14 @@ public interface ErpMasterMapper {
             @Param("remark") String remark);
 
     Long findSupplierIdByCode(@Param("supplierCode") String supplierCode);
+
+    Long findActiveSupplierIdByCode(@Param("supplierCode") String supplierCode);
+
+    Long findSupplierIdByMaterialCode(@Param("materialCode") String materialCode);
+
+    Long findSupplierMaterialCodeOwner(
+            @Param("materialCode") String materialCode,
+            @Param("excludeId") Long excludeId);
 
     Long findSupplierId(@Param("id") Long id);
 
@@ -117,22 +138,30 @@ public interface ErpMasterMapper {
 
     int deleteCustomer(@Param("id") Long id);
 
+    List<CustomerMaterialView> customerMaterials();
+
+    int insertCustomerMaterial(
+            @Param("request") ErpDtos.CustomerMaterialRequest request);
+
+    int updateCustomerMaterial(
+            @Param("id") Long id,
+            @Param("request") ErpDtos.CustomerMaterialRequest request);
+
+    Long findCustomerMaterialId(@Param("id") Long id);
+
+    Long findCustomerMaterialIdByPartNo(
+            @Param("customerId") Long customerId,
+            @Param("customerPartNo") String customerPartNo);
+
+    int deleteCustomerMaterial(@Param("id") Long id);
+
     List<WarehouseView> warehouses();
 
-    int insertWarehouse(
-            @Param("warehouseCode") String warehouseCode,
-            @Param("warehouseName") String warehouseName,
-            @Param("managerName") String managerName,
-            @Param("address") String address,
-            @Param("status") Integer status);
+    int insertWarehouse(@Param("request") ErpDtos.WarehouseRequest request);
 
     int updateWarehouse(
             @Param("id") Long id,
-            @Param("warehouseCode") String warehouseCode,
-            @Param("warehouseName") String warehouseName,
-            @Param("managerName") String managerName,
-            @Param("address") String address,
-            @Param("status") Integer status);
+            @Param("request") ErpDtos.WarehouseRequest request);
 
     Long findWarehouseIdByCode(@Param("warehouseCode") String warehouseCode);
 
@@ -154,6 +183,9 @@ public interface ErpMasterMapper {
             @Param("versionNo") String versionNo,
             @Param("status") String status,
             @Param("effectiveDate") Date effectiveDate,
+            @Param("baseOutputQuantity") BigDecimal baseOutputQuantity,
+            @Param("processSpec") String processSpec,
+            @Param("specialRequirement") String specialRequirement,
             @Param("remark") String remark);
 
     int updateBom(
@@ -163,6 +195,9 @@ public interface ErpMasterMapper {
             @Param("versionNo") String versionNo,
             @Param("status") String status,
             @Param("effectiveDate") Date effectiveDate,
+            @Param("baseOutputQuantity") BigDecimal baseOutputQuantity,
+            @Param("processSpec") String processSpec,
+            @Param("specialRequirement") String specialRequirement,
             @Param("remark") String remark);
 
     Long findBomIdByCode(@Param("bomCode") String bomCode);
@@ -173,10 +208,7 @@ public interface ErpMasterMapper {
 
     int insertBomItem(
             @Param("bomId") Long bomId,
-            @Param("materialId") Long materialId,
-            @Param("quantity") BigDecimal quantity,
-            @Param("lossRate") BigDecimal lossRate,
-            @Param("sortNo") Integer sortNo);
+            @Param("item") ErpDtos.BomItemRequest item);
 
     int deleteBom(@Param("id") Long id);
 
@@ -186,6 +218,6 @@ public interface ErpMasterMapper {
 
     Integer activeUnitCount(@Param("unitCode") String unitCode);
 
-    Integer activeCategoryCount(@Param("categoryId") Long categoryId);
+    Integer activeLeafCategoryCount(@Param("categoryId") Long categoryId);
 
 }

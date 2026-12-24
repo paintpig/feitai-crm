@@ -15,8 +15,15 @@ public class BomItemView {
     private Long materialId;
     private String materialCode;
     private String materialName;
+    private String materialSpecification;
     private String unitCode;
+    private String itemRole;
+    private String substituteGroup;
+    private Boolean primaryFlag;
+    private String materialSpecConstraint;
+    private String processParams;
     private BigDecimal quantity;
     private BigDecimal lossRate;
     private Integer sortNo;
+    private String remark;
 }

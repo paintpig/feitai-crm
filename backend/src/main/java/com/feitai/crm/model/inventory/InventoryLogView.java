@@ -19,6 +19,7 @@ public class InventoryLogView {
     private Long materialId;
     private String materialCode;
     private String materialName;
+    private String unitCode;
     private Long warehouseId;
     private String warehouseName;
     private Long locationId;

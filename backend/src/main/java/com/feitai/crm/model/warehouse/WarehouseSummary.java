@@ -1,6 +1,9 @@
 package com.feitai.crm.model.warehouse;
 
 import java.math.BigDecimal;
+import java.util.List;
+
+import com.feitai.crm.model.inventory.InventoryUnitTotal;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -12,6 +15,8 @@ import lombok.NoArgsConstructor;
 public class WarehouseSummary {
 
     private Long stockLineCount;
+    private Long materialCount;
+    private Long frozenMaterialCount;
     private BigDecimal totalQuantity;
     private BigDecimal availableQuantity;
     private BigDecimal frozenQuantity;
@@ -21,4 +26,5 @@ public class WarehouseSummary {
     private Long pendingCheckCount;
     private Long draftOtherIoCount;
     private Long draftAdjustmentCount;
+    private List<InventoryUnitTotal> unitTotals;
 }

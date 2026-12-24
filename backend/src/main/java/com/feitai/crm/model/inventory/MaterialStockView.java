@@ -19,5 +19,6 @@ public class MaterialStockView {
     private BigDecimal availableQuantity;
     private Long locationId;
     private String batchNo;
+    private String qualityStatus;
     private Timestamp receivedAt;
 }

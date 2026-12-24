@@ -1,10 +1,15 @@
 package com.feitai.crm.controller;
 
 import javax.validation.Valid;
+import java.util.List;
 
 import com.feitai.crm.common.PageResult;
-import com.feitai.crm.dto.ErpDtos;
+import com.feitai.crm.dto.ProductionDtos;
+import com.feitai.crm.model.production.ProductionConfiguration;
+import com.feitai.crm.model.production.ProductionRouteView;
+import com.feitai.crm.model.production.ProductionSourceOrderReference;
 import com.feitai.crm.model.production.ProductionSummary;
+import com.feitai.crm.model.production.ProductionTraceability;
 import com.feitai.crm.model.production.WorkOrderDetail;
 import com.feitai.crm.model.production.WorkOrderView;
 import com.feitai.crm.security.CurrentUser;
@@ -37,6 +42,40 @@ public class ProductionController {
         return productionService.summary();
     }
 
+    @GetMapping("/configuration")
+    @PreAuthorize("hasAuthority('production:view')")
+    public ProductionConfiguration configuration() {
+        return productionService.configuration();
+    }
+
+    @GetMapping("/source-orders")
+    @PreAuthorize("hasAuthority('production:view')")
+    public List<ProductionSourceOrderReference> sourceOrders(
+            @RequestParam(required = false) String keyword) {
+        return productionService.sourceOrders(keyword);
+    }
+
+    @GetMapping("/traceability")
+    @PreAuthorize("hasAuthority('production:view')")
+    public ProductionTraceability traceability(@RequestParam String batchNo) {
+        return productionService.trace(batchNo);
+    }
+
+    @GetMapping("/traceability/raw-material")
+    @PreAuthorize("hasAuthority('production:view')")
+    public List<ProductionTraceability> rawMaterialTraceability(
+            @RequestParam String batchNo) {
+        return productionService.traceByRawMaterialBatch(batchNo);
+    }
+
+    @PostMapping("/routes")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('production:edit')")
+    public ProductionRouteView createRoute(
+            @Valid @RequestBody ProductionDtos.RouteRequest request) {
+        return productionService.createRoute(request);
+    }
+
     @GetMapping("/work-orders")
     @PreAuthorize("hasAuthority('production:view')")
     public PageResult<WorkOrderView> workOrders(
@@ -56,7 +95,7 @@ public class ProductionController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('production:edit')")
     public WorkOrderDetail createWorkOrder(
-            @Valid @RequestBody ErpDtos.WorkOrderRequest request,
+            @Valid @RequestBody ProductionDtos.WorkOrderRequest request,
             @AuthenticationPrincipal CurrentUser user) {
         return productionService.create(request, user);
     }
@@ -79,11 +118,11 @@ public class ProductionController {
     @PreAuthorize("hasAuthority('production:edit')")
     public WorkOrderDetail reportWorkOrder(
             @PathVariable Long id,
-            @RequestBody(required = false) ErpDtos.ProductionActionRequest request,
+            @Valid @RequestBody(required = false) ProductionDtos.ProductionActionRequest request,
             @AuthenticationPrincipal CurrentUser user) {
         return productionService.report(
                 id,
-                request == null ? new ErpDtos.ProductionActionRequest() : request,
+                request == null ? new ProductionDtos.ProductionActionRequest() : request,
                 user);
     }
 
@@ -91,11 +130,11 @@ public class ProductionController {
     @PreAuthorize("hasAuthority('production:edit')")
     public WorkOrderDetail finishWorkOrder(
             @PathVariable Long id,
-            @RequestBody(required = false) ErpDtos.ProductionActionRequest request,
+            @Valid @RequestBody(required = false) ProductionDtos.ProductionActionRequest request,
             @AuthenticationPrincipal CurrentUser user) {
         return productionService.finish(
                 id,
-                request == null ? new ErpDtos.ProductionActionRequest() : request,
+                request == null ? new ProductionDtos.ProductionActionRequest() : request,
                 user);
     }
 }

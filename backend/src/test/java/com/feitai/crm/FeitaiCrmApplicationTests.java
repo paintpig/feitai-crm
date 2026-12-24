@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -30,6 +31,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -39,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest(properties = "app.bootstrap.sample-data-enabled=true")
 @AutoConfigureMockMvc
 @Transactional
+@ActiveProfiles("test")
 class FeitaiCrmApplicationTests {
 
     @Autowired
@@ -242,8 +245,10 @@ class FeitaiCrmApplicationTests {
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk());
 
-        long rawMaterialId = findIdByField(master.get("materials"), "materialCode", "FT-RM-001");
-        long productId = findIdByField(master.get("materials"), "materialCode", "FT-FG-001");
+        long rawMaterialId = findIdByField(
+                master.get("materials"), "materialCode", "1132.0HX100LH06065");
+        long productId = findIdByField(
+                master.get("materials"), "materialCode", "RHS121M2G18303V1AZCZ30");
         long supplierId = findIdByField(master.get("suppliers"), "supplierCode", "SUP-FT-001");
         long customerId = findIdByField(master.get("customers"), "customerCode", "CUS-FT-001");
         long warehouseId = findIdByField(master.get("warehouses"), "warehouseCode", "WH-FT-001");
@@ -289,6 +294,16 @@ class FeitaiCrmApplicationTests {
                 rawBefore.add(new BigDecimal("50")).compareTo(
                         inventoryQuantity(adminToken, rawMaterialId, warehouseId)),
                 0);
+        String receiptBatchNo = receipt.path("receiptNo").asText() + "-001";
+        assertStockQualityState(
+                receiptBatchNo, "PENDING", "50");
+        passQualityInspection(
+                adminToken,
+                "IQC",
+                receipt.path("receiptNo").asText(),
+                "入库放行");
+        assertStockQualityState(
+                receiptBatchNo, "AVAILABLE", "0");
 
         Map<String, Object> workOrderBody = map(
                 "productId", productId,
@@ -329,11 +344,12 @@ class FeitaiCrmApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
 
+        String productionBatchNo = "MO-TEST-" + UUID.randomUUID().toString().substring(0, 8);
         Map<String, Object> finishBody = map(
                 "goodQuantity", 10,
                 "actionDate", "2026-12-11",
                 "warehouseId", warehouseId,
-                "batchNo", "MO-TEST");
+                "batchNo", productionBatchNo);
         mockMvc.perform(post("/api/erp/production/work-orders/" + workOrderId + "/finish")
                         .header("Authorization", bearer(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -344,6 +360,15 @@ class FeitaiCrmApplicationTests {
                 productBefore.add(new BigDecimal("10")).compareTo(
                         inventoryQuantity(adminToken, productId, warehouseId)),
                 0);
+        assertStockQualityState(
+                productionBatchNo, "PENDING", "10");
+        passQualityInspection(
+                adminToken,
+                "FQC",
+                workOrder.path("workOrderNo").asText(),
+                "放行");
+        assertStockQualityState(
+                productionBatchNo, "AVAILABLE", "0");
 
         Map<String, Object> salesOrderBody = map(
                 "customerId", customerId,
@@ -373,6 +398,16 @@ class FeitaiCrmApplicationTests {
                         .content(objectMapper.writeValueAsBytes(deliveryBody)))
                 .andExpect(status().isCreated())
                 .andReturn());
+        mockMvc.perform(post("/api/erp/sales/deliveries/" + delivery.get("id").asLong() + "/post")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(
+                        "销售出库前必须完成 OQC 审核放行，当前仍有 1 条出库明细未放行"));
+        passQualityInspection(
+                adminToken,
+                "OQC",
+                delivery.path("deliveryNo").asText(),
+                "放行");
         mockMvc.perform(post("/api/erp/sales/deliveries/" + delivery.get("id").asLong() + "/post")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
@@ -413,13 +448,99 @@ class FeitaiCrmApplicationTests {
     }
 
     @Test
+    void p0WarehouseZonesAndStructuredLocationAreExposed() throws Exception {
+        String adminToken = loginAdmin();
+        JsonNode master = read(mockMvc.perform(get("/api/erp/master")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        for (char zone = 'A'; zone <= 'J'; zone++) {
+            findNodeByField(master.get("warehouses"), "warehouseCode", "WH-" + zone);
+        }
+        JsonNode hazardousWarehouse = findNodeByField(
+                master.get("warehouses"), "warehouseCode", "WH-C");
+        assertEquals("C", hazardousWarehouse.path("zoneCode").asText());
+        assertEquals("HAZARDOUS", hazardousWarehouse.path("zoneType").asText());
+        assertEquals("STRICT", hazardousWarehouse.path("controlLevel").asText());
+        assertEquals(1, hazardousWarehouse.path("dualLockFlag").asInt());
+        assertEquals(1, hazardousWarehouse.path("isolationFlag").asInt());
+
+        long warehouseId = findIdByField(
+                master.get("warehouses"), "warehouseCode", "WH-A");
+        JsonNode location = read(mockMvc.perform(post("/api/erp/warehouse/locations")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "warehouseId", warehouseId,
+                                "locationCode", "A-03-05-03-09",
+                                "locationName", "A区03巷道05货架03层09位",
+                                "controlLevel", "CONTROLLED",
+                                "hazardousFlag", 0,
+                                "isolationFlag", 0,
+                                "lockRequiredFlag", 0,
+                                "temperatureMin", 0,
+                                "temperatureMax", 35,
+                                "humidityMin", 0,
+                                "humidityMax", 70,
+                                "capacityQuantity", 12000,
+                                "inventoryCycle", "MONTHLY",
+                                "status", 1))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        assertEquals("A", location.path("zoneCode").asText());
+        assertEquals("03", location.path("aisleNo").asText());
+        assertEquals("05", location.path("rackNo").asText());
+        assertEquals("03", location.path("levelNo").asText());
+        assertEquals("09", location.path("binNo").asText());
+        assertEquals("CONTROLLED", location.path("controlLevel").asText());
+    }
+
+    @Test
+    void inventoryLogsAndSummariesUseCanonicalFieldsAndUnits() throws Exception {
+        String adminToken = loginAdmin();
+        JsonNode logs = read(mockMvc.perform(get("/api/erp/inventory/logs")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        JsonNode openingLog = null;
+        for (JsonNode row : records(logs)) {
+            if ("OPENING".equals(row.path("bizType").asText())) {
+                openingLog = row;
+                break;
+            }
+        }
+        assertNotNull(openingLog);
+        assertTrue(openingLog.path("quantityChange").decimalValue().signum() > 0);
+        assertTrue(openingLog.path("balanceAfter").decimalValue().signum() > 0);
+        assertTrue(openingLog.path("unitCode").asText().length() > 0);
+
+        mockMvc.perform(get("/api/erp/inventory/summary")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.materialCount").isNumber())
+                .andExpect(jsonPath("$.lowStockCount").isNumber())
+                .andExpect(jsonPath("$.unitTotals").isArray())
+                .andExpect(jsonPath("$.unitTotals[0].unitCode").isNotEmpty())
+                .andExpect(jsonPath("$.unitTotals[0].quantity").isNumber());
+
+        mockMvc.perform(get("/api/erp/warehouse/summary")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.materialCount").isNumber())
+                .andExpect(jsonPath("$.frozenMaterialCount").isNumber())
+                .andExpect(jsonPath("$.unitTotals").isArray())
+                .andExpect(jsonPath("$.unitTotals[0].unitCode").isNotEmpty());
+    }
+
+    @Test
     void completeWarehouseManagementFlow() throws Exception {
         String adminToken = loginAdmin();
         JsonNode master = read(mockMvc.perform(get("/api/erp/master")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
                 .andReturn());
-        long rawMaterialId = findIdByField(master.get("materials"), "materialCode", "FT-RM-001");
+        long rawMaterialId = findIdByField(
+                master.get("materials"), "materialCode", "1132.0HX100LH06065");
         long warehouseId = findIdByField(master.get("warehouses"), "warehouseCode", "WH-FT-001");
         JsonNode balances = read(mockMvc.perform(get("/api/erp/warehouse/balances")
                         .header("Authorization", bearer(adminToken)))
@@ -450,7 +571,7 @@ class FeitaiCrmApplicationTests {
                         .content(objectMapper.writeValueAsBytes(map(
                                 "stockId", source.path("id").asLong(),
                                 "quantity", 5,
-                                "freezeType", "QC_LOCK",
+                                "freezeType", "MANUAL_LOCK",
                                 "sourceNo", "TEST-QC-" + suffix,
                                 "remark", "自动化测试冻结"))))
                 .andExpect(status().isCreated())
@@ -660,7 +781,8 @@ class FeitaiCrmApplicationTests {
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
                 .andReturn());
-        long materialId = findIdByField(master.get("materials"), "materialCode", "FT-RM-001");
+        long materialId = findIdByField(
+                master.get("materials"), "materialCode", "1132.0HX100LH06065");
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String warehouseCode = "TST-" + suffix;
         Long testWarehouseId = null;
@@ -1129,7 +1251,7 @@ class FeitaiCrmApplicationTests {
                 .andReturn());
         long inboundId = inbound.get("id").asLong();
         jdbc.update(
-                "UPDATE erp_material SET deleted = 1, status = 0 WHERE id = ?",
+                "UPDATE md_material SET is_deleted = 1, is_valid = 0 WHERE id = ?",
                 materialId);
 
         mockMvc.perform(post("/api/erp/equipment/spare-inbounds/" + inboundId + "/post")
@@ -1174,6 +1296,59 @@ class FeitaiCrmApplicationTests {
                 .content(objectMapper.writeValueAsBytes(map(
                         "goodQuantity", quantity,
                         "processName", processName))));
+    }
+
+    private JsonNode passQualityInspection(
+            String token,
+            String stage,
+            String sourceNo,
+            String releaseAction) throws Exception {
+        JsonNode references = read(mockMvc.perform(get("/api/erp/quality/references")
+                        .header("Authorization", bearer(token))
+                        .param("stage", stage)
+                        .param("keyword", sourceNo))
+                .andExpect(status().isOk())
+                .andReturn());
+        JsonNode source = findNodeByField(references.get("sources"), "sourceNo", sourceNo);
+        JsonNode inspection = read(mockMvc.perform(post("/api/erp/quality/inspections/" + stage)
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "sourceOptionId", source.path("id").asLong(),
+                                "sampleQty", 1))))
+                .andExpect(status().isCreated())
+                .andReturn());
+        long inspectionId = inspection.path("id").asLong();
+        for (JsonNode item : inspection.path("items")) {
+            inspection = read(mockMvc.perform(post(
+                                    "/api/erp/quality/inspections/" + stage + "/" + inspectionId
+                                            + "/judge/" + item.path("id").asLong())
+                            .header("Authorization", bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(map(
+                                    "measuredValue", "自动化验收合格"))))
+                    .andExpect(status().isOk())
+                    .andReturn());
+        }
+        inspection = read(mockMvc.perform(post(
+                                "/api/erp/quality/inspections/" + stage + "/" + inspectionId
+                                        + "/conclude")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andReturn());
+        if (releaseAction != null) {
+            inspection = read(mockMvc.perform(post(
+                                    "/api/erp/quality/inspections/" + stage + "/" + inspectionId
+                                            + "/review")
+                            .header("Authorization", bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(map(
+                                    "action", releaseAction,
+                                    "remark", "自动化验收放行"))))
+                    .andExpect(status().isOk())
+                    .andReturn());
+        }
+        return inspection;
     }
 
     private String loginAdmin() throws Exception {
@@ -1239,6 +1414,22 @@ class FeitaiCrmApplicationTests {
             }
         }
         return total;
+    }
+
+    private void assertStockQualityState(
+            String batchNo,
+            String expectedStatus,
+            String expectedLockedQuantity) {
+        Map<String, Object> stock = jdbc.queryForMap(
+                "SELECT quality_status, locked_quantity FROM inv_stock "
+                        + "WHERE batch_no = ? "
+                        + "ORDER BY id LIMIT 1",
+                batchNo);
+        assertEquals(expectedStatus, stock.get("quality_status"));
+        assertEquals(
+                0,
+                new BigDecimal(expectedLockedQuantity).compareTo(
+                        new BigDecimal(stock.get("locked_quantity").toString())));
     }
 
     private BigDecimal balanceQuantity(

@@ -39,12 +39,14 @@ const checkCreateVisible = ref(false)
 const checkInputVisible = ref(false)
 const freezeVisible = ref(false)
 const unfreezeVisible = ref(false)
+const dispositionVisible = ref(false)
 const adjustVisible = ref(false)
 const locationVisible = ref(false)
 const editingLocationId = ref(null)
 
 const checkDetail = ref(null)
 const unfreezeRecord = ref(null)
+const dispositionRecord = ref(null)
 const selectedFreezeOption = ref(null)
 
 const otherForm = reactive(defaultOtherForm())
@@ -52,6 +54,7 @@ const transferForm = reactive(defaultTransferForm())
 const checkForm = reactive(defaultCheckForm())
 const freezeForm = reactive(defaultFreezeForm())
 const unfreezeForm = reactive({ quantity: 1, remark: '' })
+const dispositionForm = reactive({ action: 'RELEASE', remark: '' })
 const adjustForm = reactive(defaultAdjustForm())
 const locationForm = reactive(defaultLocationForm())
 
@@ -64,8 +67,7 @@ const ioTypes = [
 ]
 
 const freezeTypes = [
-  { value: 'IQC', label: 'IQC 待判' },
-  { value: 'QUALITY', label: '质检锁定' },
+  { value: 'MANUAL_QUALITY', label: '人工质量锁定' },
   { value: 'WORK_ORDER', label: '工单预留' },
   { value: 'OTHER', label: '其他冻结' },
 ]
@@ -112,12 +114,6 @@ const activeKeyword = computed({
 
 function today() {
   return new Date().toISOString().slice(0, 10)
-}
-
-function dateAfter(days) {
-  const date = new Date()
-  date.setDate(date.getDate() + days)
-  return date.toISOString().slice(0, 10)
 }
 
 function defaultOtherLine(warehouseId = null) {
@@ -208,6 +204,21 @@ function defaultLocationForm() {
     warehouseId: null,
     locationCode: '',
     locationName: '',
+    zoneCode: '',
+    aisleNo: '',
+    rackNo: '',
+    levelNo: '',
+    binNo: '',
+    controlLevel: 'NORMAL',
+    hazardousFlag: false,
+    isolationFlag: false,
+    lockRequiredFlag: false,
+    temperatureMin: null,
+    temperatureMax: null,
+    humidityMin: null,
+    humidityMax: null,
+    capacityQuantity: null,
+    inventoryCycle: '',
     status: 1,
   }
 }
@@ -402,7 +413,15 @@ function ioDirection(type) {
 }
 
 function freezeTypeLabel(type) {
+  if (type === 'QC_IQC') return 'IQC 待检冻结'
+  if (type === 'QC_FQC') return 'FQC 待检冻结'
+  if (type === 'QC_IQC_QUARANTINE') return 'IQC 隔离'
+  if (type === 'QC_FQC_QUARANTINE') return 'FQC 隔离'
   return freezeTypes.find((item) => item.value === type)?.label || type || '—'
+}
+
+function isQuarantineFreeze(type) {
+  return ['QC_IQC_QUARANTINE', 'QC_FQC_QUARANTINE'].includes(type)
 }
 
 function freezeStatusLabel(status) {
@@ -892,6 +911,31 @@ async function submitUnfreeze() {
   }
 }
 
+function openDisposition(row) {
+  dispositionRecord.value = row
+  dispositionForm.action = 'RELEASE'
+  dispositionForm.remark = ''
+  dispositionVisible.value = true
+}
+
+async function submitDisposition() {
+  if (!dispositionRecord.value) return
+  saving.value = true
+  try {
+    await api.post(
+      `/erp/warehouse/freezes/${dispositionRecord.value.id}/quality-disposition`,
+      dispositionForm,
+    )
+    ElMessage.success('隔离品已完成处置，库存冻结已同步解除')
+    dispositionVisible.value = false
+    await load()
+  } catch (error) {
+    ElMessage.error(error.message || '隔离品处置失败')
+  } finally {
+    saving.value = false
+  }
+}
+
 function openAdjustCreate() {
   Object.assign(adjustForm, defaultAdjustForm())
   adjustForm.items[0].warehouseId = warehouses.value[0]?.id || null
@@ -992,6 +1036,22 @@ function openLocationEdit(row) {
     warehouseId: row.warehouseId,
     locationCode: row.locationCode,
     locationName: row.locationName,
+    zoneCode: row.zoneCode || '',
+    aisleNo: row.aisleNo || '',
+    rackNo: row.rackNo || '',
+    levelNo: row.levelNo || '',
+    binNo: row.binNo || '',
+    controlLevel: row.controlLevel || 'NORMAL',
+    hazardousFlag: Number(row.hazardousFlag) === 1 || row.hazardousFlag === true,
+    isolationFlag: Number(row.isolationFlag) === 1 || row.isolationFlag === true,
+    lockRequiredFlag: Number(row.lockRequiredFlag) === 1 || row.lockRequiredFlag === true,
+    temperatureMin: row.temperatureMin == null ? null : Number(row.temperatureMin),
+    temperatureMax: row.temperatureMax == null ? null : Number(row.temperatureMax),
+    humidityMin: row.humidityMin == null ? null : Number(row.humidityMin),
+    humidityMax: row.humidityMax == null ? null : Number(row.humidityMax),
+    capacityQuantity:
+      row.capacityQuantity == null ? null : Number(row.capacityQuantity),
+    inventoryCycle: row.inventoryCycle || '',
     status: Number(row.status ?? 1),
   })
   locationVisible.value = true
@@ -1012,6 +1072,21 @@ async function submitLocation() {
       warehouseId: locationForm.warehouseId,
       locationCode: locationForm.locationCode.trim(),
       locationName: locationForm.locationName.trim(),
+      zoneCode: locationForm.zoneCode.trim(),
+      aisleNo: locationForm.aisleNo.trim(),
+      rackNo: locationForm.rackNo.trim(),
+      levelNo: locationForm.levelNo.trim(),
+      binNo: locationForm.binNo.trim(),
+      controlLevel: locationForm.controlLevel,
+      hazardousFlag: locationForm.hazardousFlag,
+      isolationFlag: locationForm.isolationFlag,
+      lockRequiredFlag: locationForm.lockRequiredFlag,
+      temperatureMin: locationForm.temperatureMin,
+      temperatureMax: locationForm.temperatureMax,
+      humidityMin: locationForm.humidityMin,
+      humidityMax: locationForm.humidityMax,
+      capacityQuantity: locationForm.capacityQuantity,
+      inventoryCycle: locationForm.inventoryCycle,
       status: locationForm.status,
     }
     if (editingLocationId.value) {
@@ -1048,19 +1123,19 @@ onMounted(loadAll)
 
     <section class="erp-summary-grid">
       <article class="erp-summary-card">
-        <span>库存总量</span>
-        <strong>{{ quantity(summary.totalQuantity) }}</strong>
+        <span>库存金额</span>
+        <strong>¥ {{ money(summary.stockValue) }}</strong>
         <small>{{ summary.stockLineCount || 0 }} 条四维库存余额</small>
       </article>
       <article class="erp-summary-card">
-        <span>可用库存</span>
-        <strong>{{ quantity(summary.availableQuantity) }}</strong>
-        <small>已扣除冻结与锁定数量</small>
+        <span>库存品种</span>
+        <strong>{{ summary.materialCount || 0 }}</strong>
+        <small>按物料档案去重统计</small>
       </article>
       <article class="erp-summary-card">
-        <span>冻结数量</span>
-        <strong>{{ quantity(summary.frozenQuantity) }}</strong>
-        <small>{{ summary.activeFreezeCount || 0 }} 笔有效冻结</small>
+        <span>有效冻结</span>
+        <strong>{{ summary.activeFreezeCount || 0 }}</strong>
+        <small>{{ summary.frozenMaterialCount || 0 }} 种物料存在锁定量</small>
       </article>
       <article class="erp-summary-card">
         <span>待处理单据</span>
@@ -1068,6 +1143,18 @@ onMounted(loadAll)
         <small>草稿、待审核与冻结记录</small>
       </article>
     </section>
+
+    <div v-if="summary.unitTotals?.length" class="unit-total-strip">
+      <strong>当前库存数量（按单位）</strong>
+      <span
+        v-for="item in summary.unitTotals"
+        :key="item.unitCode"
+        class="unit-total-chip"
+      >
+        <b>{{ item.unitCode || '—' }}</b>
+        {{ quantity(item.quantity) }}
+      </span>
+    </div>
 
     <section class="panel erp-panel">
       <el-tabs
@@ -1407,14 +1494,32 @@ onMounted(loadAll)
               </template>
             </el-table-column>
             <el-table-column
-              v-if="can('warehouse:edit')"
+              v-if="can('warehouse:edit') || can('quality:approve')"
               label="操作"
-              width="90"
+              width="125"
               fixed="right"
             >
               <template #default="{ row }">
                 <el-button
-                  v-if="row.status === 'ACTIVE' && Number(row.quantity) > 0"
+                  v-if="
+                    can('quality:approve')
+                      && row.status === 'ACTIVE'
+                      && Number(row.quantity) > 0
+                      && isQuarantineFreeze(row.freezeType)
+                  "
+                  link
+                  type="danger"
+                  @click="openDisposition(row)"
+                >
+                  处置
+                </el-button>
+                <el-button
+                  v-else-if="
+                    can('warehouse:edit')
+                      && row.status === 'ACTIVE'
+                      && Number(row.quantity) > 0
+                      && !row.freezeType?.startsWith('QC_')
+                  "
                   link
                   type="primary"
                   @click="openUnfreeze(row)"
@@ -1514,6 +1619,42 @@ onMounted(loadAll)
               </template>
             </el-table-column>
             <el-table-column prop="locationName" label="库位名称" min-width="220" />
+            <el-table-column label="库区/巷道" width="150">
+              <template #default="{ row }">
+                {{ [row.zoneCode, row.aisleNo].filter(Boolean).join('-') || '—' }}
+              </template>
+            </el-table-column>
+            <el-table-column label="温湿度控制" min-width="180">
+              <template #default="{ row }">
+                {{
+                  [row.temperatureMin, row.temperatureMax].every((value) => value != null)
+                    ? `${row.temperatureMin}~${row.temperatureMax}℃`
+                    : '—'
+                }}
+                /
+                {{
+                  [row.humidityMin, row.humidityMax].every((value) => value != null)
+                    ? `${row.humidityMin}~${row.humidityMax}%`
+                    : '—'
+                }}
+              </template>
+            </el-table-column>
+            <el-table-column label="管控" width="170">
+              <template #default="{ row }">
+                <el-tag v-if="Number(row.hazardousFlag) === 1" type="danger" size="small">危化</el-tag>
+                <el-tag v-if="Number(row.isolationFlag) === 1" type="warning" size="small">隔离</el-tag>
+                <el-tag v-if="Number(row.lockRequiredFlag) === 1" type="info" size="small">上锁</el-tag>
+                <span
+                  v-if="
+                    Number(row.hazardousFlag) !== 1 &&
+                    Number(row.isolationFlag) !== 1 &&
+                    Number(row.lockRequiredFlag) !== 1
+                  "
+                >
+                  {{ row.controlLevel || 'NORMAL' }}
+                </span>
+              </template>
+            </el-table-column>
             <el-table-column label="状态" width="100" align="center">
               <template #default="{ row }">
                 <el-tag :type="Number(row.status) === 1 ? 'success' : 'info'" size="small">
@@ -1667,6 +1808,37 @@ onMounted(loadAll)
     <template #footer>
       <el-button @click="otherVisible = false">取消</el-button>
       <el-button type="primary" :loading="saving" @click="submitOtherIo">保存草稿</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog
+    v-model="dispositionVisible"
+    title="隔离品处置"
+    width="min(620px, 94vw)"
+    append-to-body
+  >
+    <p v-if="dispositionRecord" class="erp-quick-note warehouse-dialog-note">
+      {{ materialName(dispositionRecord) }} · {{ dispositionRecord.batchNo || '无批次' }}
+      · 隔离数量 {{ quantity(dispositionRecord.quantity) }}。
+      处置后系统会原子解除冻结并同步库存质量状态。
+    </p>
+    <div class="form-grid">
+      <el-form-item label="处置方式" required>
+        <el-select v-model="dispositionForm.action" style="width: 100%">
+          <el-option label="重新放行，转为可用库存" value="RELEASE" />
+          <el-option label="转入返工状态" value="REWORK" />
+          <el-option label="报废并扣减库存" value="SCRAP" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="处置意见">
+        <el-input v-model="dispositionForm.remark" type="textarea" :rows="3" />
+      </el-form-item>
+    </div>
+    <template #footer>
+      <el-button @click="dispositionVisible = false">取消</el-button>
+      <el-button type="danger" :loading="saving" @click="submitDisposition">
+        确认处置
+      </el-button>
     </template>
   </el-dialog>
 
@@ -1968,7 +2140,7 @@ onMounted(loadAll)
   <el-dialog
     v-model="locationVisible"
     :title="editingLocationId ? '编辑库位' : '新增库位'"
-    width="min(620px, 94vw)"
+    width="min(820px, 96vw)"
     destroy-on-close
     append-to-body
   >
@@ -1997,6 +2169,65 @@ onMounted(loadAll)
       </el-form-item>
       <el-form-item label="库位名称" required>
         <el-input v-model="locationForm.locationName" placeholder="例如 阳极箔库位" />
+      </el-form-item>
+    </div>
+    <div class="form-grid form-grid-3">
+      <el-form-item label="库区">
+        <el-input v-model="locationForm.zoneCode" maxlength="16" placeholder="A" />
+      </el-form-item>
+      <el-form-item label="巷道">
+        <el-input v-model="locationForm.aisleNo" maxlength="16" placeholder="03" />
+      </el-form-item>
+      <el-form-item label="货架">
+        <el-input v-model="locationForm.rackNo" maxlength="16" placeholder="05" />
+      </el-form-item>
+      <el-form-item label="层">
+        <el-input v-model="locationForm.levelNo" maxlength="16" placeholder="03" />
+      </el-form-item>
+      <el-form-item label="位">
+        <el-input v-model="locationForm.binNo" maxlength="16" placeholder="09" />
+      </el-form-item>
+      <el-form-item label="管控等级">
+        <el-select v-model="locationForm.controlLevel" style="width: 100%">
+          <el-option label="普通" value="NORMAL" />
+          <el-option label="受控" value="CONTROLLED" />
+          <el-option label="严格" value="STRICT" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="温度下限（℃）">
+        <el-input-number v-model="locationForm.temperatureMin" :precision="2" style="width: 100%" />
+      </el-form-item>
+      <el-form-item label="温度上限（℃）">
+        <el-input-number v-model="locationForm.temperatureMax" :precision="2" style="width: 100%" />
+      </el-form-item>
+      <el-form-item label="湿度下限（%）">
+        <el-input-number v-model="locationForm.humidityMin" :min="0" :max="100" :precision="2" style="width: 100%" />
+      </el-form-item>
+      <el-form-item label="湿度上限（%）">
+        <el-input-number v-model="locationForm.humidityMax" :min="0" :max="100" :precision="2" style="width: 100%" />
+      </el-form-item>
+      <el-form-item label="容量上限">
+        <el-input-number v-model="locationForm.capacityQuantity" :min="0" :precision="4" style="width: 100%" />
+      </el-form-item>
+      <el-form-item label="盘点周期">
+        <el-select v-model="locationForm.inventoryCycle" clearable style="width: 100%">
+          <el-option label="继承仓库" value="" />
+          <el-option label="每日" value="DAILY" />
+          <el-option label="每周" value="WEEKLY" />
+          <el-option label="每月" value="MONTHLY" />
+          <el-option label="每季度" value="QUARTERLY" />
+        </el-select>
+      </el-form-item>
+    </div>
+    <div class="form-grid form-grid-3">
+      <el-form-item label="危化品">
+        <el-switch v-model="locationForm.hazardousFlag" />
+      </el-form-item>
+      <el-form-item label="隔离库位">
+        <el-switch v-model="locationForm.isolationFlag" />
+      </el-form-item>
+      <el-form-item label="需要上锁">
+        <el-switch v-model="locationForm.lockRequiredFlag" />
       </el-form-item>
     </div>
     <template #footer>

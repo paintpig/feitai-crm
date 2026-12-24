@@ -32,10 +32,15 @@ public class SalesService {
 
     private final SalesMapper mapper;
     private final InventoryService inventoryService;
+    private final QualityService qualityService;
 
-    public SalesService(SalesMapper mapper, InventoryService inventoryService) {
+    public SalesService(
+            SalesMapper mapper,
+            InventoryService inventoryService,
+            QualityService qualityService) {
         this.mapper = mapper;
         this.inventoryService = inventoryService;
+        this.qualityService = qualityService;
     }
 
     public PageResult<SalesOrderView> orders(
@@ -169,6 +174,7 @@ public class SalesService {
         if (!"DRAFT".equals(delivery.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "只有草稿出库单可以过账");
         }
+        qualityService.requireDeliveryReleased(deliveryId);
         List<SalesDeliveryItem> items = mapper.deliveryItems(deliveryId);
         Long warehouseId = delivery.getWarehouseId();
         String deliveryNo = delivery.getDeliveryNo();

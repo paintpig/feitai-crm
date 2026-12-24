@@ -8,10 +8,8 @@ import TablePagination from '../components/TablePagination.vue'
 import {
   displayStatus,
   listFrom,
-  materialName,
   money,
   pageFrom,
-  quantity,
   rowNumber,
 } from '../utils/erp'
 

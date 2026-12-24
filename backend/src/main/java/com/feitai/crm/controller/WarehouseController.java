@@ -112,6 +112,15 @@ public class WarehouseController {
         return warehouseService.unfreeze(id, request, user);
     }
 
+    @PostMapping("/freezes/{id}/quality-disposition")
+    @PreAuthorize("hasAuthority('quality:approve')")
+    public WarehouseFreeze disposeQualityHold(
+            @PathVariable Long id,
+            @Valid @RequestBody ErpDtos.WarehouseQualityDispositionRequest request,
+            @AuthenticationPrincipal CurrentUser user) {
+        return warehouseService.disposeQualityHold(id, request, user);
+    }
+
     @GetMapping("/transfers")
     @PreAuthorize("hasAuthority('warehouse:view')")
     public PageResult<WarehouseTransfer> transfers(

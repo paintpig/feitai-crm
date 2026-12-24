@@ -35,7 +35,11 @@ const rules = {
 }
 
 async function submit() {
-  await formRef.value.validate()
+  try {
+    await formRef.value.validate()
+  } catch {
+    return
+  }
   submitting.value = true
   try {
     await api.post('/auth/change-password', {

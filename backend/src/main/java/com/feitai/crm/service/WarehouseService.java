@@ -51,7 +51,9 @@ public class WarehouseService {
     }
 
     public WarehouseSummary summary() {
-        return warehouseMapper.summary();
+        WarehouseSummary summary = warehouseMapper.summary();
+        summary.setUnitTotals(warehouseMapper.unitTotals());
+        return summary;
     }
 
     public PageResult<WarehouseBalance> balances(
@@ -82,17 +84,14 @@ public class WarehouseService {
     @Transactional
     public WarehouseLocation createLocation(ErpDtos.WarehouseLocationRequest request) {
         requireWarehouse(request.warehouseId);
+        normalizeLocationRequest(request);
         Integer duplicate = warehouseMapper.locationCodeCount(
                 request.warehouseId,
-                request.locationCode.trim());
+                request.locationCode);
         if (duplicate != null && duplicate > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "同一仓库下的库位编码不能重复");
         }
-        Long id = warehouseMapper.insertLocation(
-                request.warehouseId,
-                request.locationCode.trim(),
-                request.locationName.trim(),
-                request.status == null ? 1 : request.status);
+        Long id = warehouseMapper.insertLocation(request);
         return location(id);
     }
 
@@ -102,6 +101,7 @@ public class WarehouseService {
             ErpDtos.WarehouseLocationRequest request) {
         requireWarehouse(request.warehouseId);
         requireLocation(id);
+        normalizeLocationRequest(request);
         Long currentWarehouseId = warehouseMapper.locationWarehouseId(id);
         if (!request.warehouseId.equals(currentWarehouseId)) {
             Integer stockCount = warehouseMapper.locationStockCount(id);
@@ -113,17 +113,12 @@ public class WarehouseService {
         }
         Integer duplicate = warehouseMapper.locationCodeCountExcluding(
                 request.warehouseId,
-                request.locationCode.trim(),
+                request.locationCode,
                 id);
         if (duplicate != null && duplicate > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "同一仓库下的库位编码不能重复");
         }
-        warehouseMapper.updateLocation(
-                id,
-                request.warehouseId,
-                request.locationCode.trim(),
-                request.locationName.trim(),
-                request.status == null ? 1 : request.status);
+        warehouseMapper.updateLocation(id, request);
         return location(id);
     }
 
@@ -148,7 +143,17 @@ public class WarehouseService {
     public WarehouseFreeze freeze(
             ErpDtos.WarehouseFreezeRequest request,
             CurrentUser user) {
+        if (request.freezeType != null && request.freezeType.startsWith("QC_")) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "质检类冻结由 IQC/FQC 流程自动维护，不能手工创建或解冻");
+        }
         WarehouseStockRow stock = lockedStock(request.stockId);
+        if (!"AVAILABLE".equals(stock.getQualityStatus())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "待检、隔离或不良库存不能执行普通冻结");
+        }
         BigDecimal quantity = decimal(request.quantity);
         BigDecimal available = decimal(stock.getQuantity())
                 .subtract(decimal(stock.getLockedQuantity()));
@@ -170,6 +175,7 @@ public class WarehouseService {
                 request.freezeType,
                 quantity,
                 request.sourceNo,
+                null,
                 request.remark,
                 user.userId);
         writeAuditLog(
@@ -196,6 +202,11 @@ public class WarehouseService {
         }
         if (!"ACTIVE".equals(freeze.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "该冻结记录已经全部解冻");
+        }
+        if (isQualityHold(freeze.getFreezeType())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "质检冻结只能通过 IQC/FQC 检验放行或隔离流程处理");
         }
         BigDecimal quantity = decimal(request.quantity);
         BigDecimal remaining = decimal(freeze.getQuantity());
@@ -230,6 +241,116 @@ public class WarehouseService {
         return requireDocument(
                 warehouseMapper.freezeById(freezeId),
                 "冻结记录不存在");
+    }
+
+    @Transactional
+    public WarehouseFreeze disposeQualityHold(
+            Long freezeId,
+            ErpDtos.WarehouseQualityDispositionRequest request,
+            CurrentUser user) {
+        WarehouseFreeze freeze = warehouseMapper.lockedFreeze(freezeId);
+        if (freeze == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "隔离冻结记录不存在");
+        }
+        if (!"ACTIVE".equals(freeze.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "该隔离冻结记录已经处置");
+        }
+        if (!isQuarantineHold(freeze.getFreezeType())) {
+            throw new ApiException(HttpStatus.CONFLICT, "只有隔离冻结记录可以执行返工、报废或重新放行");
+        }
+        BigDecimal quantity = decimal(freeze.getQuantity());
+        if (quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "隔离冻结数量必须大于 0");
+        }
+        WarehouseStockRow stock = lockedStock(freeze.getStockId());
+        if (decimal(stock.getLockedQuantity()).compareTo(quantity) < 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "库存锁定量异常，无法处置隔离品");
+        }
+        if (decimal(stock.getQuantity()).compareTo(quantity) != 0) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "隔离冻结必须覆盖整批库存后才能执行处置，请先完成库存拆分");
+        }
+
+        String action = normalizeDispositionAction(request.action);
+        String remark = StringUtils.hasText(request.remark)
+                ? request.remark.trim()
+                : "隔离库存处置：" + action;
+        warehouseMapper.decreaseLockedQuantity(freeze.getStockId(), quantity);
+        if ("SCRAP".equals(action)) {
+            int changed = warehouseMapper.decreaseStockQuantity(
+                    freeze.getStockId(), quantity);
+            if (changed != 1) {
+                throw new ApiException(HttpStatus.CONFLICT, "报废库存扣减失败");
+            }
+            inventoryService.changeQualityStatus(
+                    freeze.getStockId(), "SCRAP", "QUALITY_DISPOSITION", freeze.getId());
+        } else {
+            inventoryService.changeQualityStatus(
+                    freeze.getStockId(),
+                    "RELEASE".equals(action) ? "AVAILABLE" : "REWORK",
+                    "QUALITY_DISPOSITION",
+                    freeze.getId());
+        }
+        warehouseMapper.updateFreeze(
+                freeze.getId(),
+                BigDecimal.ZERO,
+                "RELEASED",
+                new java.sql.Timestamp(System.currentTimeMillis()),
+                user.userId);
+
+        WarehouseStockRow auditedStock = lockedStock(freeze.getStockId());
+        writeAuditLog(
+                auditedStock,
+                "SCRAP".equals(action) ? quantity.negate() : BigDecimal.ZERO,
+                "QUALITY_" + action,
+                ErpSupport.documentNo("QD"),
+                freeze.getId(),
+                user.userId,
+                remark);
+        return requireDocument(
+                warehouseMapper.freezeById(freeze.getId()),
+                "隔离冻结记录不存在");
+    }
+
+    @Transactional
+    public int releaseQualityHolds(
+            String stage,
+            String sourceNo,
+            Long sourceLineId,
+            Long userId,
+            String remark) {
+        String freezeType = qualityFreezeType(stage);
+        return releaseQualityHoldsByType(
+                freezeType, sourceNo, sourceLineId, userId, remark);
+    }
+
+    @Transactional
+    public int quarantineQualityHolds(
+            String stage,
+            String sourceNo,
+            Long sourceLineId,
+            Long userId,
+            String remark) {
+        String freezeType = qualityFreezeType(stage);
+        String quarantineType = freezeType + "_QUARANTINE";
+        List<WarehouseFreeze> holds = warehouseMapper.activeQualityHoldsForUpdate(
+                freezeType, sourceNo, sourceLineId);
+        for (WarehouseFreeze hold : holds) {
+            inventoryService.changeQualityStatus(
+                    hold.getStockId(), "BLOCKED", quarantineType, hold.getId());
+            warehouseMapper.updateFreezeType(hold.getId(), quarantineType);
+            WarehouseStockRow stock = lockedStock(hold.getStockId());
+            writeAuditLog(
+                    stock,
+                    BigDecimal.ZERO,
+                    "QC_QUARANTINE",
+                    ErpSupport.documentNo("QIQ"),
+                    hold.getId(),
+                    userId,
+                    remark);
+        }
+        return holds.size();
     }
 
     public PageResult<WarehouseTransfer> transfers(
@@ -1037,6 +1158,114 @@ public class WarehouseService {
             throw new ApiException(HttpStatus.NOT_FOUND, message);
         }
         return document;
+    }
+
+    private int releaseQualityHoldsByType(
+            String freezeType,
+            String sourceNo,
+            Long sourceLineId,
+            Long userId,
+            String remark) {
+        List<WarehouseFreeze> holds = warehouseMapper.activeQualityHoldsForUpdate(
+                freezeType, sourceNo, sourceLineId);
+        int released = 0;
+        for (WarehouseFreeze hold : holds) {
+            BigDecimal remaining = decimal(hold.getQuantity());
+            if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+            inventoryService.changeQualityStatus(
+                    hold.getStockId(), "AVAILABLE", freezeType, hold.getId());
+            WarehouseStockRow stock = lockedStock(hold.getStockId());
+            if (remaining.compareTo(decimal(stock.getLockedQuantity())) > 0) {
+                throw new ApiException(HttpStatus.CONFLICT, "库存锁定量异常，请检查质检冻结明细");
+            }
+            warehouseMapper.decreaseLockedQuantity(hold.getStockId(), remaining);
+            warehouseMapper.updateFreeze(
+                    hold.getId(),
+                    BigDecimal.ZERO,
+                    "RELEASED",
+                    new java.sql.Timestamp(System.currentTimeMillis()),
+                    userId);
+            writeAuditLog(
+                    stock,
+                    BigDecimal.ZERO,
+                    "QC_RELEASE",
+                    ErpSupport.documentNo("QRL"),
+                    hold.getId(),
+                    userId,
+                    remark);
+            released++;
+        }
+        return released;
+    }
+
+    private void normalizeLocationRequest(ErpDtos.WarehouseLocationRequest request) {
+        request.locationCode = request.locationCode == null ? "" : request.locationCode.trim();
+        request.locationName = request.locationName == null ? "" : request.locationName.trim();
+        request.controlLevel = StringUtils.hasText(request.controlLevel)
+                ? request.controlLevel.trim() : "NORMAL";
+        request.inventoryCycle = StringUtils.hasText(request.inventoryCycle)
+                ? request.inventoryCycle.trim() : null;
+        String[] segments = request.locationCode.split("-");
+        if (!StringUtils.hasText(request.zoneCode) && segments.length > 0) {
+            request.zoneCode = trimToNull(segments[0]);
+        }
+        if (!StringUtils.hasText(request.aisleNo) && segments.length > 1) {
+            request.aisleNo = trimToNull(segments[1]);
+        }
+        if (!StringUtils.hasText(request.rackNo) && segments.length > 2) {
+            request.rackNo = trimToNull(segments[2]);
+        }
+        if (!StringUtils.hasText(request.levelNo) && segments.length > 3) {
+            request.levelNo = trimToNull(segments[3]);
+        }
+        if (!StringUtils.hasText(request.binNo) && segments.length > 4) {
+            request.binNo = trimToNull(segments[4]);
+        }
+        if (request.temperatureMin != null
+                && request.temperatureMax != null
+                && request.temperatureMin.compareTo(request.temperatureMax) > 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "库位温度下限不能高于上限");
+        }
+        if (request.humidityMin != null
+                && request.humidityMax != null
+                && request.humidityMin.compareTo(request.humidityMax) > 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "库位湿度下限不能高于上限");
+        }
+    }
+
+    private String qualityFreezeType(String stage) {
+        if ("IQC".equals(stage) || "FQC".equals(stage)) {
+            return "QC_" + stage;
+        }
+        throw new ApiException(HttpStatus.BAD_REQUEST, "当前质检环节不维护库存冻结");
+    }
+
+    private boolean isQualityHold(String freezeType) {
+        return freezeType != null
+                && (freezeType.startsWith("QC_IQC") || freezeType.startsWith("QC_FQC"));
+    }
+
+    private boolean isQuarantineHold(String freezeType) {
+        return isQualityHold(freezeType)
+                && freezeType.endsWith("_QUARANTINE");
+    }
+
+    private String normalizeDispositionAction(String value) {
+        String action = StringUtils.hasText(value)
+                ? value.trim().toUpperCase(java.util.Locale.ROOT)
+                : "";
+        if (Arrays.asList("RELEASE", "REWORK", "SCRAP").contains(action)) {
+            return action;
+        }
+        throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "隔离品处置方式仅支持 RELEASE、REWORK、SCRAP");
+    }
+
+    private String trimToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 
     private String searchKeyword(String keyword) {

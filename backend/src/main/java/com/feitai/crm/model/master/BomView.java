@@ -1,6 +1,7 @@
 package com.feitai.crm.model.master;
 
 import java.sql.Date;
+import java.math.BigDecimal;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -19,6 +20,9 @@ public class BomView {
     private String versionNo;
     private String status;
     private Date effectiveDate;
+    private BigDecimal baseOutputQuantity;
+    private String processSpec;
+    private String specialRequirement;
     private String remark;
     private Long itemCount;
 }

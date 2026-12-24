@@ -16,7 +16,16 @@ const editingId = ref(null)
 const formRef = ref()
 const form = reactive(defaultForm())
 
-const permissionTree = computed(() => buildTree(permissions.value))
+const superAdminProtected = computed(() => selectedRole.value?.roleCode === 'SUPER_ADMIN')
+const permissionTree = computed(() => {
+  const markDisabled = (nodes) =>
+    nodes.map((node) => ({
+      ...node,
+      disabled: superAdminProtected.value,
+      children: node.children?.length ? markDisabled(node.children) : undefined,
+    }))
+  return markDisabled(buildTree(permissions.value))
+})
 const permissionCount = computed(() => permissions.value.length)
 
 const rules = {
@@ -86,7 +95,11 @@ function openEdit(role) {
 }
 
 async function submitRole() {
-  await formRef.value.validate()
+  try {
+    await formRef.value.validate()
+  } catch {
+    return
+  }
   saving.value = true
   try {
     if (editingId.value) {
@@ -107,6 +120,10 @@ async function submitRole() {
 
 async function savePermissions() {
   if (!selectedRole.value) return
+  if (superAdminProtected.value) {
+    ElMessage.warning('超级管理员权限由系统保护，不能修改')
+    return
+  }
   const checked = permissionTreeRef.value.getCheckedKeys(false)
   const halfChecked = permissionTreeRef.value.getHalfCheckedKeys()
   saving.value = true
@@ -201,10 +218,17 @@ onMounted(load)
         <div>
           <p class="page-kicker">PERMISSION MATRIX</p>
           <h3>{{ selectedRole?.roleName || '选择角色' }}</h3>
-          <p class="muted">共 {{ permissionCount }} 个权限资源，勾选后保存到角色。</p>
+          <p class="muted">
+            {{
+              superAdminProtected
+                ? `共 ${permissionCount} 个权限资源；超级管理员默认拥有全部权限，不能取消或停用。`
+                : `共 ${permissionCount} 个权限资源，勾选后保存到角色。`
+            }}
+          </p>
         </div>
+        <el-tag v-if="superAdminProtected" effect="plain" type="info">系统保护</el-tag>
         <el-button
-          v-if="selectedRole && can('role:edit')"
+          v-else-if="selectedRole && can('role:edit')"
           type="primary"
           :loading="saving"
           @click="savePermissions"
@@ -221,7 +245,7 @@ onMounted(load)
         node-key="id"
         show-checkbox
         default-expand-all
-        :props="{ label: 'permissionName', children: 'children' }"
+        :props="{ label: 'permissionName', children: 'children', disabled: 'disabled' }"
         class="permission-tree"
       >
         <template #default="{ data }">
@@ -249,7 +273,10 @@ onMounted(load)
         <el-input v-model="form.remark" type="textarea" :rows="3" />
       </el-form-item>
       <el-form-item label="状态">
-        <el-radio-group v-model="form.status">
+        <el-radio-group
+          v-model="form.status"
+          :disabled="Boolean(editingId) && form.roleCode === 'SUPER_ADMIN'"
+        >
           <el-radio :label="1">启用</el-radio>
           <el-radio :label="0">停用</el-radio>
         </el-radio-group>

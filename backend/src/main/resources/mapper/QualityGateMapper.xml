@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.QualityGateMapper">
+
+    <update id="releaseIqcStock">
+        UPDATE inv_stock s
+        JOIN qc_iqc_main q ON q.iqc_id = #{inspectionId} AND q.is_deleted = 0
+        JOIN pur_receipt_item ri
+          ON ri.id = q.source_item_id AND ri.material_id = s.material_id
+        JOIN pur_receipt r ON r.id = q.receipt_id AND r.warehouse_id = s.warehouse_id
+        SET s.quality_status = #{qualityStatus},
+            s.quality_reference_type = 'QC_IQC',
+            s.quality_reference_id = #{inspectionId},
+            s.quality_updated_at = CURRENT_TIMESTAMP(3)
+        WHERE s.quantity &gt; 0
+          AND s.location_id = COALESCE(ri.location_id, 0)
+          AND s.batch_no = COALESCE(ri.batch_no, '')
+    </update>
+
+    <update id="releaseFqcStock">
+        UPDATE inv_stock s
+        JOIN mo_finish f
+          ON f.work_order_id = #{workOrderId}
+         AND f.batch_no = s.batch_no
+        SET s.quality_status = #{qualityStatus},
+            s.quality_reference_type = 'QC_FQC',
+            s.quality_reference_id = #{workOrderId},
+            s.quality_updated_at = CURRENT_TIMESTAMP(3)
+        WHERE s.quantity &gt; 0
+          AND (
+              s.quality_reference_type = 'MO_FINISH'
+              OR s.quality_reference_type IS NULL
+          )
+    </update>
+
+    <select id="releasedOqcCount" resultType="int">
+        SELECT COUNT(*)
+        FROM qc_oqc_main
+        WHERE delivery_id = #{deliveryId}
+          AND source_item_id = #{deliveryItemId}
+          AND release_flag = 1
+          AND order_status = '已审核'
+          AND is_deleted = 0
+    </select>
+
+    <insert id="insertReleaseEvent">
+        INSERT INTO qc_stock_release
+            (stage, inspection_id, action, previous_status, released_status,
+             affected_stock_count, operator_name, remark)
+        VALUES
+            (#{stage}, #{inspectionId}, #{action}, #{previousStatus}, #{releasedStatus},
+             #{affectedStockCount}, #{operator}, #{remark})
+    </insert>
+
+</mapper>

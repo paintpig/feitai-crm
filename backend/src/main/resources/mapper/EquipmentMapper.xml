@@ -1058,21 +1058,44 @@
     </select>
 
     <select id="sparePartCategoryId" resultType="java.lang.Long">
-        SELECT id FROM erp_material_category
-        WHERE category_code = 'SPARE_PARTS' AND status = 1
+        SELECT sub_id + 2000000000 FROM bas_material_subcategory
+        WHERE sub_code = '04-01' AND status = 1 AND is_deleted = 0
         LIMIT 1
     </select>
 
     <insert id="insertMaterialRow" parameterType="com.feitai.crm.model.equipment.MaterialInsert"
             useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO erp_material
-            (material_code, material_name, specification, category_id,
-             material_type, unit_code, standard_cost, sale_price,
-             safety_stock, status, remark)
-        VALUES
-            (#{materialCode}, #{materialName}, #{specification}, #{categoryId},
-             'AUXILIARY', #{unitCode}, #{referencePrice}, 0,
-             #{safetyStock}, #{status}, #{remark})
+        INSERT INTO md_material
+            (part_no, part_name, mat_flag, material_kind, cat_code, sub_id, third_code,
+             spec_text, unit_id, safe_stock, parse_json, ext_json, supplier_code,
+             is_bom_use, is_danger, is_valuable, is_valid, is_deleted, remark)
+        SELECT #{materialCode}, #{materialName},
+               COALESCE(NULLIF(LEFT(UPPER(TRIM(#{materialCode})), 1), ''), 'S'),
+               1, subcategory.cat_code, subcategory.sub_id, NULL,
+               #{specification}, unit.id, #{safetyStock},
+               JSON_OBJECT(
+                   'mat_flag',
+                   COALESCE(NULLIF(LEFT(UPPER(TRIM(#{materialCode})), 1), ''), 'S'),
+                   'part_no', #{materialCode},
+                   'material_type', 'AUXILIARY'),
+               JSON_OBJECT(
+                   'specification', #{specification},
+                   'standard_cost', #{referencePrice},
+                   'sale_price', 0,
+                   'material_type', 'AUXILIARY',
+                   'unit_code', #{unitCode}),
+               '', 0, 0, 0, #{status}, 0, #{remark}
+        FROM bas_material_subcategory subcategory
+        JOIN base_unit unit
+          ON unit.unit_code = #{unitCode}
+         AND unit.status = 1
+         AND unit.is_deleted = 0
+        WHERE subcategory.sub_id = #{categoryId} - 2000000000
+          AND subcategory.status = 1
+          AND subcategory.is_deleted = 0
+        <selectKey keyProperty="id" resultType="java.lang.Long" order="AFTER">
+            SELECT LAST_INSERT_ID()
+        </selectKey>
     </insert>
 
     <insert id="insertSparePartRow" parameterType="com.feitai.crm.model.equipment.SparePartInsert"
@@ -1086,17 +1109,71 @@
     </insert>
 
     <update id="updateMaterial">
-        UPDATE erp_material
-        SET material_code = TRIM(#{request.partCode}),
-            material_name = TRIM(#{request.partName}),
-            specification = #{request.specification},
-            unit_code = #{request.unitCode},
-            standard_cost = #{referencePrice},
-            safety_stock = #{safetyStock},
-            status = #{status},
-            remark = #{request.remark}
-        WHERE id = #{materialId}
+        UPDATE md_material material
+        JOIN base_unit unit
+          ON unit.unit_code = #{request.unitCode}
+         AND unit.status = 1
+         AND unit.is_deleted = 0
+        SET material.part_no = TRIM(#{request.partCode}),
+            material.part_name = TRIM(#{request.partName}),
+            material.spec_text = #{request.specification},
+            material.unit_id = unit.id,
+            material.safe_stock = #{safetyStock},
+            material.is_valid = #{status},
+            material.remark = #{request.remark},
+            material.parse_json = JSON_SET(
+                COALESCE(material.parse_json, JSON_OBJECT()),
+                '$.part_no', TRIM(#{request.partCode})
+            ),
+            material.ext_json = JSON_SET(
+                COALESCE(material.ext_json, JSON_OBJECT()),
+                '$.specification', #{request.specification},
+                '$.standard_cost', #{referencePrice},
+                '$.material_type', 'AUXILIARY',
+                '$.unit_code', #{request.unitCode}
+            )
+        WHERE material.id = #{materialId}
+          AND material.is_deleted = 0
     </update>
+
+    <insert id="syncMaterialCompatibility">
+        INSERT INTO erp_material
+            (id, material_code, material_name, specification, category_id,
+             material_type, unit_code, standard_cost, sale_price, safety_stock,
+             status, remark, created_at, updated_at, deleted)
+        SELECT material.id, material.part_no, material.part_name, material.spec_text,
+               COALESCE(third.third_id + 3000000000, sub.sub_id + 2000000000),
+               CASE material.material_kind
+                   WHEN 2 THEN 'FINISHED'
+                   WHEN 3 THEN 'SEMI_FINISHED'
+                   ELSE 'RAW'
+               END,
+               unit.unit_code,
+               COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.standard_cost'))
+                    AS DECIMAL(18, 4)), 0),
+               COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.sale_price'))
+                    AS DECIMAL(18, 4)), 0),
+               material.safe_stock, material.is_valid, material.remark,
+               material.created_at, material.updated_at, material.is_deleted
+        FROM md_material material
+        JOIN bas_material_subcategory sub ON sub.sub_id = material.sub_id
+        LEFT JOIN bas_material_thirdcat third ON third.third_code = material.third_code
+        JOIN base_unit unit ON unit.id = material.unit_id
+        WHERE material.id = #{id}
+        ON DUPLICATE KEY UPDATE
+            material_code = VALUES(material_code),
+            material_name = VALUES(material_name),
+            specification = VALUES(specification),
+            category_id = VALUES(category_id),
+            material_type = VALUES(material_type),
+            unit_code = VALUES(unit_code),
+            standard_cost = VALUES(standard_cost),
+            sale_price = VALUES(sale_price),
+            safety_stock = VALUES(safety_stock),
+            status = VALUES(status),
+            remark = VALUES(remark),
+            deleted = VALUES(deleted)
+    </insert>
 
     <update id="updateSparePart">
         UPDATE eq_spare_part
@@ -1119,8 +1196,8 @@
 
     <select id="materialExists" resultType="boolean">
         SELECT EXISTS(
-            SELECT 1 FROM erp_material
-            WHERE id = #{materialId} AND deleted = 0 AND status = 1
+            SELECT 1 FROM md_material
+            WHERE id = #{materialId} AND is_deleted = 0 AND is_valid = 1
         )
     </select>
 

@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class UnitView {
 
+    private Long id;
     private String unitCode;
     private String unitName;
     private Integer decimalScale;

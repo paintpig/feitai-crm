@@ -19,4 +19,7 @@ public class WarehouseStockRow {
     private BigDecimal quantity;
     private BigDecimal lockedQuantity;
     private BigDecimal unitCost;
+    private String qualityStatus;
+    private String qualityReferenceType;
+    private Long qualityReferenceId;
 }

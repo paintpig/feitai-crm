@@ -218,43 +218,46 @@ public class DataInitializer implements ApplicationRunner {
     }
 
     private void ensureSampleErpData(long adminUserId) {
-        ensureCategory("RAW_MATERIAL", "原材料", 1);
-        ensureCategory("AUXILIARY", "辅料", 1);
-        ensureCategory("FINISHED_GOODS", "成品", 1);
-        long rawCategoryId = required(initializerMapper.findCategoryId("RAW_MATERIAL"));
-        long auxiliaryCategoryId = required(initializerMapper.findCategoryId("AUXILIARY"));
-        long finishedCategoryId = required(initializerMapper.findCategoryId("FINISHED_GOODS"));
+        long anodeFoilCategoryId = required(initializerMapper.findCategoryId("01-01-01"));
+        long cathodeFoilCategoryId = required(initializerMapper.findCategoryId("01-02-01"));
+        long electrolyteCategoryId = required(initializerMapper.findCategoryId("01-05-04"));
+        long aluminumCaseCategoryId = required(initializerMapper.findCategoryId("01-06-01"));
+        long rubberPlugCategoryId = required(initializerMapper.findCategoryId("01-07-01"));
+        long capacitorCategoryId = required(initializerMapper.findCategoryId("99-01-02"));
 
-        ensureMaterial("FT-RM-001", "阳极箔", "高压化成箔 450V", rawCategoryId, "RAW", "M",
+        ensureMaterial("1132.0HX100LH06065", "阳极箔", "高压化成箔 450V",
+                anodeFoilCategoryId, "RAW", "M",
                 new BigDecimal("0.55"), BigDecimal.ZERO, new BigDecimal("10000"));
-        ensureMaterial("FT-RM-002", "阴极箔", "低压腐蚀箔", rawCategoryId, "RAW", "M",
+        ensureMaterial("2GY50CL04-2065", "阴极箔", "低压腐蚀箔",
+                cathodeFoilCategoryId, "RAW", "M",
                 new BigDecimal("0.32"), BigDecimal.ZERO, new BigDecimal("8000"));
-        ensureMaterial("FT-AUX-001", "电解液", "高温长寿命电解液", auxiliaryCategoryId, "AUXILIARY", "L",
+        ensureMaterial("5CP-01", "电解液", "高温长寿命电解液",
+                electrolyteCategoryId, "AUXILIARY", "L",
                 new BigDecimal("28.00"), BigDecimal.ZERO, new BigDecimal("200"));
-        ensureMaterial("FT-AUX-002", "铝壳", "450V-220uF 专用铝壳", auxiliaryCategoryId, "AUXILIARY", "PCS",
+        ensureMaterial("6080118AN", "铝壳", "450V-220uF 专用铝壳",
+                aluminumCaseCategoryId, "AUXILIARY", "PCS",
                 new BigDecimal("0.18"), BigDecimal.ZERO, new BigDecimal("3000"));
-        ensureMaterial("FT-AUX-003", "胶塞", "耐高温密封胶塞", auxiliaryCategoryId, "AUXILIARY", "PCS",
+        ensureMaterial("7RP0732611", "胶塞", "耐高温密封胶塞",
+                rubberPlugCategoryId, "AUXILIARY", "PCS",
                 new BigDecimal("0.06"), BigDecimal.ZERO, new BigDecimal("3000"));
-        ensureMaterial("FT-FG-001", "铝电解电容器", "450V 220uF 105℃ 长寿命", finishedCategoryId,
+        ensureMaterial("RHS121M2G18303V1AZCZ30", "铝电解电容器",
+                "450V 220uF 105℃ 长寿命", capacitorCategoryId,
                 "FINISHED", "PCS", new BigDecimal("3.20"), new BigDecimal("8.60"), new BigDecimal("500"));
 
-        ensureSupplier("SUP-FT-001", "南通华材电子材料有限公司", "张经理", "13800000001");
+        ensureSupplier("SUP-FT-001", "南通华材电子材料有限公司", "HX",
+                "张经理", "13800000001");
+        ensureSupplier("SUP-GY-001", "惠州冠业电子有限公司", "GY",
+                "李经理", "13800000002");
         ensureCustomer("CUS-FT-001", "上海联电设备有限公司", "李经理", "13900000001");
         ensureWarehouse("WH-FT-001", "飞泰主仓", "王仓管");
 
-        long productId = required(initializerMapper.findMaterialId("FT-FG-001"));
+        long productId =
+                required(initializerMapper.findMaterialId("RHS121M2G18303V1AZCZ30"));
         ensureBom(productId);
         long warehouseId = required(initializerMapper.findWarehouseId("WH-FT-001"));
         ensureLocation(warehouseId, "A-01-01", "原料库位 A-01-01");
         ensureOpeningStock(adminUserId, warehouseId);
         ensureEquipmentSampleData(adminUserId, warehouseId);
-    }
-
-    private void ensureCategory(String code, String name, int level) {
-        Integer count = initializerMapper.countCategory(code);
-        if (count == null || count == 0) {
-            initializerMapper.insertCategory(code, name, level);
-        }
     }
 
     private void ensureMaterial(
@@ -271,13 +274,20 @@ public class DataInitializer implements ApplicationRunner {
         if (count == null || count == 0) {
             initializerMapper.insertMaterial(
                     code, name, specification, categoryId, type, unit, cost, salePrice, safetyStock);
+            initializerMapper.syncMaterialCompatibility(
+                    required(initializerMapper.findMaterialId(code)));
         }
     }
 
-    private void ensureSupplier(String code, String name, String contact, String mobile) {
+    private void ensureSupplier(
+            String code,
+            String name,
+            String materialCode,
+            String contact,
+            String mobile) {
         Integer count = initializerMapper.countSupplier(code);
         if (count == null || count == 0) {
-            initializerMapper.insertSupplier(code, name, contact, mobile);
+            initializerMapper.insertSupplier(code, name, materialCode, contact, mobile);
         }
     }
 
@@ -310,11 +320,11 @@ public class DataInitializer implements ApplicationRunner {
         initializerMapper.insertBom(productId);
         long bomId = required(initializerMapper.findBomId());
         Object[][] items = {
-                {"FT-RM-001", new BigDecimal("0.8"), new BigDecimal("2.0")},
-                {"FT-RM-002", new BigDecimal("0.6"), new BigDecimal("2.0")},
-                {"FT-AUX-001", new BigDecimal("0.002"), new BigDecimal("1.5")},
-                {"FT-AUX-002", BigDecimal.ONE, new BigDecimal("1.0")},
-                {"FT-AUX-003", BigDecimal.ONE, new BigDecimal("1.0")},
+                {"1132.0HX100LH06065", new BigDecimal("0.8"), new BigDecimal("2.0")},
+                {"2GY50CL04-2065", new BigDecimal("0.6"), new BigDecimal("2.0")},
+                {"5CP-01", new BigDecimal("0.002"), new BigDecimal("1.5")},
+                {"6080118AN", BigDecimal.ONE, new BigDecimal("1.0")},
+                {"7RP0732611", BigDecimal.ONE, new BigDecimal("1.0")},
         };
         int sort = 1;
         for (Object[] item : items) {
@@ -326,12 +336,12 @@ public class DataInitializer implements ApplicationRunner {
 
     private void ensureOpeningStock(long adminUserId, long warehouseId) {
         Object[][] stocks = {
-                {"FT-RM-001", new BigDecimal("50000")},
-                {"FT-RM-002", new BigDecimal("40000")},
-                {"FT-AUX-001", new BigDecimal("100")},
-                {"FT-AUX-002", new BigDecimal("3000")},
-                {"FT-AUX-003", new BigDecimal("3000")},
-                {"FT-FG-001", new BigDecimal("100")},
+                {"1132.0HX100LH06065", new BigDecimal("50000")},
+                {"2GY50CL04-2065", new BigDecimal("40000")},
+                {"5CP-01", new BigDecimal("100")},
+                {"6080118AN", new BigDecimal("3000")},
+                {"7RP0732611", new BigDecimal("3000")},
+                {"RHS121M2G18303V1AZCZ30", new BigDecimal("100")},
         };
         for (Object[] stock : stocks) {
             long materialId = required(initializerMapper.findMaterialId((String) stock[0]));
@@ -472,10 +482,11 @@ public class DataInitializer implements ApplicationRunner {
         if (count != null && count > 0) {
             return;
         }
-        Long categoryId = required(initializerMapper.findCategoryId("SPARE_PARTS"));
+        Long categoryId = required(initializerMapper.findSubcategoryId("04-01"));
         initializerMapper.insertMaterial(
                 code, name, specification, categoryId, "AUXILIARY", unit, cost, BigDecimal.ZERO, safetyStock);
         long materialId = required(initializerMapper.findMaterialId(code));
+        initializerMapper.syncMaterialCompatibility(materialId);
         initializerMapper.insertSparePart(code, name, materialId, equipmentType);
         initializerMapper.insertSpareStock(materialId, warehouseId, locationId, openingQuantity, cost);
         initializerMapper.insertSpareStockLog(

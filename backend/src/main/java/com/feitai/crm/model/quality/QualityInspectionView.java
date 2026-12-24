@@ -27,6 +27,8 @@ public class QualityInspectionView {
     private String conclusion;
     private String status;
     private Integer releaseFlag;
+    private String planCode;
+    private Integer planVersion;
     private Long itemCount;
     private Long judgedCount;
     private Long ngCount;

@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
-import { can, loadCurrentUser } from '../auth'
+import { auth, can, loadCurrentUser } from '../auth'
 import TablePagination from '../components/TablePagination.vue'
 import { pageFrom } from '../utils/erp'
 import { buildTree } from '../utils/tree'
@@ -134,7 +134,11 @@ async function ensureOptions() {
 }
 
 async function submit() {
-  await formRef.value.validate()
+  try {
+    await formRef.value.validate()
+  } catch {
+    return
+  }
   saving.value = true
   try {
     if (editingId.value) {
@@ -167,6 +171,13 @@ async function remove(row) {
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') ElMessage.error(error.message)
   }
+}
+
+function isCurrentUser(row) {
+  return (
+    row.id === auth.user?.employeeId ||
+    (row.username && row.username === auth.user?.username)
+  )
 }
 
 onMounted(load)
@@ -223,7 +234,8 @@ onMounted(load)
       <el-table-column v-if="can('employee:edit')" label="操作" width="140" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-          <el-button link type="danger" @click="remove(row)">删除</el-button>
+          <span v-if="isCurrentUser(row)" class="muted">当前账号</span>
+          <el-button v-else link type="danger" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

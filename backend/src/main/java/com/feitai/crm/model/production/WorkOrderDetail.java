@@ -13,4 +13,6 @@ public class WorkOrderDetail extends WorkOrderView {
 
     private List<ProductionMaterial> materials;
     private List<ProductionReport> reports;
+    private List<WorkOrderRouteStep> routeSteps;
+    private List<ProductionIssueLot> issueLots;
 }

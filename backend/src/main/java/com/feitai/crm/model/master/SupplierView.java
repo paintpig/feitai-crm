@@ -12,6 +12,7 @@ public class SupplierView {
     private Long id;
     private String supplierCode;
     private String supplierName;
+    private String materialCode;
     private String contactName;
     private String mobile;
     private String email;

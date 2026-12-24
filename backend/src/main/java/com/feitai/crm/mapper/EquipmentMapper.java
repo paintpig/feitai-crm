@@ -141,6 +141,7 @@ public interface EquipmentMapper {
                 .remark(request.remark)
                 .build();
         insertMaterialRow(insert);
+        syncMaterialCompatibility(generatedId(insert.getId()));
         return generatedId(insert.getId());
     }
 
@@ -465,6 +466,8 @@ public interface EquipmentMapper {
     Long sparePartCategoryId();
 
     int insertMaterialRow(MaterialInsert params);
+
+    int syncMaterialCompatibility(@Param("id") Long id);
 
     int insertSparePartRow(SparePartInsert params);
 

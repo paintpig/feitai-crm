@@ -109,12 +109,7 @@ public interface DataInitializerMapper {
 
     Long findCategoryId(@Param("categoryCode") String categoryCode);
 
-    Integer countCategory(@Param("categoryCode") String categoryCode);
-
-    int insertCategory(
-            @Param("categoryCode") String categoryCode,
-            @Param("categoryName") String categoryName,
-            @Param("levelNo") Integer levelNo);
+    Long findSubcategoryId(@Param("categoryCode") String categoryCode);
 
     Integer countMaterial(@Param("materialCode") String materialCode);
 
@@ -129,11 +124,14 @@ public interface DataInitializerMapper {
             @Param("salePrice") BigDecimal salePrice,
             @Param("safetyStock") BigDecimal safetyStock);
 
+    int syncMaterialCompatibility(@Param("id") Long id);
+
     Integer countSupplier(@Param("supplierCode") String supplierCode);
 
     int insertSupplier(
             @Param("supplierCode") String supplierCode,
             @Param("supplierName") String supplierName,
+            @Param("materialCode") String materialCode,
             @Param("contactName") String contactName,
             @Param("mobile") String mobile);
 

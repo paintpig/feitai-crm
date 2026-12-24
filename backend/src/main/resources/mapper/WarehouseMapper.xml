@@ -7,6 +7,8 @@
     <select id="summary" resultType="com.feitai.crm.model.warehouse.WarehouseSummary">
         SELECT
             st.stockLineCount,
+            st.materialCount,
+            st.frozenMaterialCount,
             st.totalQuantity,
             st.availableQuantity,
             st.frozenQuantity,
@@ -18,6 +20,10 @@
             a.draftAdjustmentCount
         FROM (
             SELECT COUNT(*) AS stockLineCount,
+                   COUNT(DISTINCT s.material_id) AS materialCount,
+                   COUNT(DISTINCT CASE
+                       WHEN s.locked_quantity &lt;&gt; 0 THEN s.material_id
+                   END) AS frozenMaterialCount,
                    COALESCE(SUM(s.quantity), 0) AS totalQuantity,
                    COALESCE(SUM(s.quantity - s.locked_quantity), 0) AS availableQuantity,
                    COALESCE(SUM(s.locked_quantity), 0) AS frozenQuantity,
@@ -52,6 +58,16 @@
             FROM wh_adjust_main
             WHERE status = 'DRAFT'
         ) a
+    </select>
+
+    <select id="unitTotals" resultType="com.feitai.crm.model.inventory.InventoryUnitTotal">
+        SELECT m.unit_code AS unitCode, COALESCE(SUM(s.quantity), 0) AS quantity
+        FROM inv_stock s
+        JOIN erp_material m ON m.id = s.material_id AND m.deleted = 0
+        JOIN erp_warehouse w ON w.id = s.warehouse_id AND w.deleted = 0
+        WHERE s.quantity &lt;&gt; 0
+        GROUP BY m.unit_code
+        ORDER BY m.unit_code
     </select>
 
     <sql id="balanceFrom">
@@ -120,7 +136,19 @@
 
     <select id="locations" resultType="com.feitai.crm.model.warehouse.WarehouseLocation">
         SELECT id, warehouse_id AS warehouseId, location_code AS locationCode,
-               location_name AS locationName, status
+               location_name AS locationName,
+               zone_code AS zoneCode, aisle_no AS aisleNo,
+               rack_no AS rackNo, level_no AS levelNo, bin_no AS binNo,
+               temperature_min AS temperatureMin,
+               temperature_max AS temperatureMax,
+               humidity_min AS humidityMin,
+               humidity_max AS humidityMax,
+               control_level AS controlLevel,
+               hazardous_flag AS hazardousFlag,
+               isolation_flag AS isolationFlag,
+               lock_required_flag AS lockRequiredFlag,
+               capacity_quantity AS capacityQuantity,
+               inventory_cycle AS inventoryCycle, status
         FROM erp_location
         ORDER BY warehouse_id, location_code
     </select>
@@ -133,9 +161,20 @@
 
     <insert id="insertLocationRow" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO erp_location
-            (warehouse_id, location_code, location_name, status)
+            (warehouse_id, location_code, location_name,
+             zone_code, aisle_no, rack_no, level_no, bin_no,
+             control_level, hazardous_flag, isolation_flag, lock_required_flag,
+             temperature_min, temperature_max,
+             humidity_min, humidity_max,
+             capacity_quantity, inventory_cycle, status)
         VALUES
-            (#{warehouseId}, #{locationCode}, #{locationName}, #{status})
+            (#{warehouseId}, #{locationCode}, #{locationName},
+             #{zoneCode}, #{aisleNo}, #{rackNo}, #{levelNo}, #{binNo},
+             COALESCE(#{controlLevel}, 'NORMAL'), COALESCE(#{hazardousFlag}, 0),
+             COALESCE(#{isolationFlag}, 0), COALESCE(#{lockRequiredFlag}, 0),
+             #{temperatureMin}, #{temperatureMax}, #{humidityMin}, #{humidityMax},
+             #{capacityQuantity}, #{inventoryCycle},
+             COALESCE(#{status}, 1))
     </insert>
 
     <select id="locationWarehouseId" resultType="java.lang.Long">
@@ -153,12 +192,25 @@
           AND id != #{id}
     </select>
 
-    <update id="updateLocation">
+    <update id="updateLocationRow">
         UPDATE erp_location
         SET warehouse_id = #{warehouseId},
             location_code = #{locationCode},
             location_name = #{locationName},
-            status = #{status}
+            zone_code = #{zoneCode}, aisle_no = #{aisleNo},
+            rack_no = #{rackNo}, level_no = #{levelNo},
+            bin_no = #{binNo},
+            control_level = COALESCE(#{controlLevel}, 'NORMAL'),
+            hazardous_flag = COALESCE(#{hazardousFlag}, 0),
+            isolation_flag = COALESCE(#{isolationFlag}, 0),
+            lock_required_flag = COALESCE(#{lockRequiredFlag}, 0),
+            temperature_min = #{temperatureMin},
+            temperature_max = #{temperatureMax},
+            humidity_min = #{humidityMin},
+            humidity_max = #{humidityMax},
+            capacity_quantity = #{capacityQuantity},
+            inventory_cycle = #{inventoryCycle},
+            status = COALESCE(#{status}, 1)
         WHERE id = #{id}
     </update>
 
@@ -166,7 +218,7 @@
         SELECT f.id, f.freeze_no AS freezeNo, f.stock_id AS stockId,
                f.freeze_type AS freezeType,
                f.initial_quantity AS initialQuantity, f.quantity, f.status,
-               f.source_no AS sourceNo, f.remark,
+               f.source_no AS sourceNo, f.source_line_id AS sourceLineId, f.remark,
                f.created_at AS createdAt, f.released_at AS releasedAt,
                f.material_id AS materialId, m.material_code AS materialCode,
                m.material_name AS materialName,
@@ -240,11 +292,11 @@
         INSERT INTO wh_stock_freeze
             (freeze_no, stock_id, material_id, warehouse_id, location_id,
              batch_no, freeze_type, initial_quantity, quantity, status,
-             source_no, remark, created_by)
+             source_no, source_line_id, remark, created_by)
         VALUES
             (#{freezeNo}, #{stockId}, #{materialId}, #{warehouseId}, #{locationId},
              #{batchNo}, #{freezeType}, #{quantity}, #{quantity}, 'ACTIVE',
-             #{sourceNo}, #{remark}, #{createdBy})
+             #{sourceNo}, #{sourceLineId}, #{remark}, #{createdBy})
     </insert>
 
     <select id="lockedFreeze" resultType="com.feitai.crm.model.warehouse.WarehouseFreeze">
@@ -261,12 +313,46 @@
         WHERE id = #{stockId}
     </update>
 
+    <update id="decreaseStockQuantity">
+        UPDATE inv_stock
+        SET quantity = quantity - #{quantity}
+        WHERE id = #{stockId}
+          AND quantity &gt;= #{quantity}
+    </update>
+
     <update id="updateFreeze">
         UPDATE wh_stock_freeze
         SET quantity = #{remainingQuantity},
             status = #{status},
             released_at = #{releasedAt},
             released_by = #{releasedBy}
+        WHERE id = #{id}
+    </update>
+
+    <select id="activeQualityHoldsForUpdate"
+            resultType="com.feitai.crm.model.warehouse.WarehouseFreeze">
+        SELECT id, freeze_no AS freezeNo, stock_id AS stockId,
+               freeze_type AS freezeType, initial_quantity AS initialQuantity,
+               quantity, status, source_no AS sourceNo,
+               source_line_id AS sourceLineId, remark, created_by AS createdBy
+        FROM wh_stock_freeze
+        WHERE freeze_type = #{freezeType}
+          AND source_no = #{sourceNo}
+          <choose>
+              <when test="sourceLineId != null">
+                  AND source_line_id = #{sourceLineId}
+              </when>
+              <otherwise>
+                  AND source_line_id IS NULL
+              </otherwise>
+          </choose>
+          AND status = 'ACTIVE'
+        FOR UPDATE
+    </select>
+
+    <update id="updateFreezeType">
+        UPDATE wh_stock_freeze
+        SET freeze_type = #{freezeType}
         WHERE id = #{id}
     </update>
 
@@ -763,7 +849,8 @@
     <select id="lockedStock" resultType="com.feitai.crm.model.warehouse.WarehouseStockRow">
         SELECT id, material_id AS materialId, warehouse_id AS warehouseId,
                location_id AS locationId, batch_no AS batchNo, quantity,
-               locked_quantity AS lockedQuantity, unit_cost AS unitCost
+               locked_quantity AS lockedQuantity, unit_cost AS unitCost,
+               quality_status AS qualityStatus
         FROM inv_stock
         WHERE id = #{id}
         FOR UPDATE
@@ -818,6 +905,7 @@
           AND warehouse_id = #{warehouseId}
           AND location_id = #{locationId}
           AND batch_no = #{batchNo}
+          AND quality_status = 'AVAILABLE'
         LIMIT 1
     </select>
 

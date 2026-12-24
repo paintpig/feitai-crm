@@ -27,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest(properties = "app.bootstrap.sample-data-enabled=true")
 @AutoConfigureMockMvc
 @Transactional
+@ActiveProfiles("test")
 class SecurityBaselineTests {
 
     @Autowired
@@ -121,6 +123,49 @@ class SecurityBaselineTests {
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM sys_user WHERE username = 'admin' AND locked_until IS NOT NULL",
                 Integer.class));
+    }
+
+    @Test
+    void protectedSuperAdminAndCurrentAccountCannotBeLockedOut() throws Exception {
+        String adminToken = loginAdmin();
+        JsonNode me = getJson("/api/auth/me", adminToken);
+        long currentEmployeeId = me.path("employeeId").asLong();
+        long superAdminRoleId = jdbc.queryForObject(
+                "SELECT id FROM sys_role WHERE role_code = 'SUPER_ADMIN'",
+                Long.class);
+
+        mockMvc.perform(put("/api/roles/" + superAdminRoleId + "/permissions")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "ids", new ArrayList<>()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("超级管理员权限由系统保护，不能修改"));
+
+        mockMvc.perform(put("/api/roles/" + superAdminRoleId)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "roleCode", "SUPER_ADMIN",
+                                "roleName", "超级管理员",
+                                "status", 0,
+                                "remark", "尝试停用"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("超级管理员角色不能停用"));
+
+        mockMvc.perform(delete("/api/employees/" + currentEmployeeId)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("不能删除当前登录账号"));
+
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT status FROM sys_role WHERE id = ?",
+                Integer.class,
+                superAdminRoleId));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT deleted FROM hr_employee WHERE id = ?",
+                Integer.class,
+                currentEmployeeId));
     }
 
     @Test

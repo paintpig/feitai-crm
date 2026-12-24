@@ -17,4 +17,7 @@ public class InventoryStockRow {
     private BigDecimal unitCost;
     private Long locationId;
     private String batchNo;
+    private String qualityStatus;
+    private String qualityReferenceType;
+    private Long qualityReferenceId;
 }

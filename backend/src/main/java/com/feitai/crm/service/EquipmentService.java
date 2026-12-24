@@ -480,6 +480,7 @@ public class EquipmentService {
                 ErpSupport.decimal(request.referencePrice),
                 ErpSupport.decimal(request.safetyStock),
                 request.status == null ? 1 : request.status);
+        equipmentMapper.syncMaterialCompatibility(materialId);
         equipmentMapper.updateSparePart(
                 id,
                 request,

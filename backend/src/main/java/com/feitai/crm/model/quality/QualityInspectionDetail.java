@@ -12,6 +12,10 @@ import lombok.NoArgsConstructor;
 @EqualsAndHashCode(callSuper = true)
 public class QualityInspectionDetail extends QualityInspectionView {
 
+    private Long planId;
+    private String planCode;
+    private String planName;
+    private Integer planVersion;
     private Long sourceId;
     private Long sourceItemId;
     private String process;

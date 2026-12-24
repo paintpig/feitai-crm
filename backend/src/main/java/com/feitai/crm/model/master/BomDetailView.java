@@ -1,6 +1,7 @@
 package com.feitai.crm.model.master;
 
 import java.sql.Date;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,6 +22,9 @@ public class BomDetailView {
     private String versionNo;
     private String status;
     private Date effectiveDate;
+    private BigDecimal baseOutputQuantity;
+    private String processSpec;
+    private String specialRequirement;
     private String remark;
     private List<BomItemView> items = new ArrayList<>();
 }

@@ -22,6 +22,7 @@ import com.feitai.crm.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 @Service
 public class PurchaseService {
@@ -191,21 +192,30 @@ public class PurchaseService {
         List<PurchaseReceiptItem> items = mapper.receiptItems(receiptId);
         Long warehouseId = receipt.getWarehouseId();
         String receiptNo = receipt.getReceiptNo();
+        int lineNo = 0;
         for (PurchaseReceiptItem item : items) {
+            lineNo++;
             BigDecimal quantity = item.getQuantity();
             Long materialId = item.getMaterialId();
-            inventoryService.changeStock(
+            String batchNo = StringUtils.hasText(item.getBatchNo())
+                    ? item.getBatchNo().trim()
+                    : receiptNo + "-" + String.format("%03d", lineNo);
+            mapper.updateReceiptItemBatch(item.getId(), batchNo);
+            inventoryService.increaseStockWithQualityHold(
                     materialId,
                     warehouseId,
                     nullableLong(item.getLocationId()),
-                    item.getBatchNo(),
+                    batchNo,
                     quantity,
                     item.getUnitPrice(),
                     "PURCHASE_IN",
                     receiptNo,
                     receiptId,
+                    "IQC",
+                    item.getId(),
+                    receiptNo,
                     user.userId,
-                    "采购到货过账");
+                    "采购到货过账，待 IQC 放行");
             mapper.addReceivedQuantity(
                     item.getOrderItemId(), quantity);
         }

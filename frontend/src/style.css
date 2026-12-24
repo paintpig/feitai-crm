@@ -11,6 +11,28 @@
   --el-color-primary-light-9: #e7f2fc;
   --el-border-radius-base: 9px;
   --el-border-radius-small: 7px;
+  --muted: #60748a;
+}
+
+.access-state {
+  display: grid;
+  place-items: center;
+  min-height: 420px;
+  padding: 48px;
+  text-align: center;
+}
+
+.access-state h2 {
+  margin: 4px 0 12px;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: clamp(28px, 4vw, 44px);
+}
+
+.access-state p:not(.page-kicker) {
+  max-width: 620px;
+  margin: 0 0 22px;
+  color: var(--muted);
+  line-height: 1.8;
 }
 
 * {
@@ -61,6 +83,7 @@ code,
   padding: 24px 16px;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   color: #e9f3ff;
   background:
     radial-gradient(circle at 30% 0, rgba(42, 132, 222, 0.34), transparent 38%),
@@ -70,6 +93,7 @@ code,
 .brand {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 12px;
 }
 
@@ -104,8 +128,29 @@ code,
 
 .nav-list {
   display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  align-content: start;
   gap: 7px;
   margin-top: 34px;
+  padding-right: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(133, 197, 245, 0.35) transparent;
+}
+
+.nav-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.nav-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(133, 197, 245, 0.35);
+}
+
+.nav-list::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .nav-group {
@@ -242,7 +287,8 @@ code,
 }
 
 .sidebar-foot {
-  margin-top: auto;
+  flex: 0 0 auto;
+  margin-top: 0;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -689,6 +735,103 @@ code,
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.material-rule-panel {
+  min-height: 112px;
+  margin-bottom: 18px;
+  padding: 16px;
+  border: 1px solid #dbe8f4;
+  border-radius: 14px;
+  background:
+    linear-gradient(135deg, rgba(23, 105, 194, 0.045), rgba(85, 197, 244, 0.08)),
+    #fbfdff;
+}
+
+.material-rule-empty {
+  min-height: 80px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: #7890a6;
+  text-align: center;
+}
+
+.material-rule-empty strong {
+  color: #315e88;
+}
+
+.material-rule-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.material-rule-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.material-rule-title strong {
+  color: #174f80;
+  font-size: 15px;
+}
+
+.material-rule-head p {
+  margin: 6px 0 0;
+  color: #70859b;
+  font-size: 12px;
+}
+
+.material-rule-code {
+  min-width: 220px;
+  padding: 9px 12px;
+  border: 1px dashed #b8d4ea;
+  border-radius: 10px;
+  background: #fff;
+  text-align: right;
+}
+
+.material-rule-code span,
+.material-rule-code code {
+  display: block;
+}
+
+.material-rule-code span {
+  margin-bottom: 3px;
+  color: #8297aa;
+  font-size: 10px;
+}
+
+.material-rule-code code {
+  color: #125b97;
+  font-size: 12px;
+  font-weight: 800;
+  word-break: break-all;
+}
+
+.material-rule-segments {
+  margin: 13px 0 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.material-rule-form {
+  margin-top: 4px;
+}
+
+.material-rule-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 2px;
+  color: #7d91a6;
+  font-size: 11px;
+}
+
 .section-label {
   margin: 8px 0 14px;
   padding-top: 14px;
@@ -1099,6 +1242,40 @@ a.erp-summary-card:hover {
   font-weight: 500;
 }
 
+.unit-total-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: -8px 0 20px;
+  padding: 11px 14px;
+  border: 1px solid rgba(32, 89, 139, 0.11);
+  border-radius: 12px;
+  background: rgba(248, 252, 255, 0.86);
+  color: #60788f;
+  font-size: 12px;
+}
+
+.unit-total-strip > strong {
+  color: #31516f;
+  font-size: 12px;
+}
+
+.unit-total-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #e8f3fd;
+  color: #1c5f9d;
+}
+
+.unit-total-chip b {
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .erp-panel {
   padding: 0;
   overflow: hidden;
@@ -1289,6 +1466,16 @@ a.erp-summary-card:hover {
   .form-grid,
   .form-grid-3 {
     grid-template-columns: 1fr;
+  }
+
+  .material-rule-head {
+    flex-direction: column;
+  }
+
+  .material-rule-code {
+    width: 100%;
+    min-width: 0;
+    text-align: left;
   }
 
   .erp-summary-grid {

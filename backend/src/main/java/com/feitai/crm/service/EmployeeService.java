@@ -147,6 +147,9 @@ public class EmployeeService {
 
     @Transactional
     public void delete(Long employeeId, CurrentUser currentUser) {
+        if (currentUser.employeeId != null && currentUser.employeeId.equals(employeeId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "不能删除当前登录账号");
+        }
         Long existingOrgId = employeeMapper.findPrimaryOrgId(employeeId);
         if (existingOrgId == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "员工不存在或缺少主组织");

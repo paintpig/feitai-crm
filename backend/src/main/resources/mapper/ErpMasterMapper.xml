@@ -5,82 +5,521 @@
 <mapper namespace="com.feitai.crm.mapper.ErpMasterMapper">
 
     <select id="units" resultType="com.feitai.crm.model.master.UnitView">
-        SELECT unit_code AS unitCode, unit_name AS unitName, decimal_scale AS decimalScale
-        FROM erp_unit WHERE status = 1 ORDER BY id
+        SELECT unit.id, unit.unit_code AS unitCode, unit.unit_name AS unitName,
+               COALESCE(legacy_unit.decimal_scale, 4) AS decimalScale
+        FROM base_unit unit
+        LEFT JOIN erp_unit legacy_unit ON legacy_unit.unit_code = unit.unit_code
+        WHERE unit.status = 1 AND unit.is_deleted = 0
+        ORDER BY unit.id
     </select>
+
+    <select id="findActiveUnitById" resultType="com.feitai.crm.model.master.UnitView">
+        SELECT unit.id, unit.unit_code AS unitCode, unit.unit_name AS unitName,
+               COALESCE(legacy_unit.decimal_scale, 4) AS decimalScale
+        FROM base_unit unit
+        LEFT JOIN erp_unit legacy_unit ON legacy_unit.unit_code = unit.unit_code
+        WHERE unit.id = #{id} AND unit.status = 1 AND unit.is_deleted = 0
+    </select>
+
+    <select id="findActiveUnitByCode" resultType="com.feitai.crm.model.master.UnitView">
+        SELECT unit.id, unit.unit_code AS unitCode, unit.unit_name AS unitName,
+               COALESCE(legacy_unit.decimal_scale, 4) AS decimalScale
+        FROM base_unit unit
+        LEFT JOIN erp_unit legacy_unit ON legacy_unit.unit_code = unit.unit_code
+        WHERE unit.unit_code = #{unitCode}
+          AND unit.status = 1 AND unit.is_deleted = 0
+    </select>
+
+    <sql id="categoryRows">
+        SELECT cat.cat_id + 1000000000 AS id, 0 AS parentId,
+               cat.cat_code AS categoryCode, cat.cat_name AS categoryName,
+               1 AS levelNo, cat.cat_name AS categoryPath,
+               NULL AS parentName, cat.default_wh AS defaultWarehouseZone,
+               NULL AS matFlag, cat.cat_id AS sortNo, cat.status,
+               cat.cat_code AS catCode, NULL AS subId, NULL AS thirdCode,
+               cat.is_deleted AS isDeleted, cat.create_time AS createdAt,
+               cat.update_time AS updatedAt,
+               (SELECT COUNT(*) FROM bas_material_subcategory child
+                WHERE child.cat_code = cat.cat_code AND child.is_deleted = 0) AS childCount,
+               (SELECT COUNT(*) FROM md_material material
+                WHERE material.cat_code = cat.cat_code AND material.is_deleted = 0) AS materialCount,
+               cat.remark
+        FROM bas_material_category cat
+        UNION ALL
+        SELECT sub.sub_id + 2000000000 AS id, cat.cat_id + 1000000000 AS parentId,
+               sub.sub_code AS categoryCode, sub.sub_name AS categoryName,
+               2 AS levelNo, CONCAT_WS(' / ', cat.cat_name, sub.sub_name) AS categoryPath,
+               cat.cat_name AS parentName, NULL AS defaultWarehouseZone,
+               sub.mat_flag AS matFlag, sub.sub_id AS sortNo, sub.status,
+               sub.cat_code AS catCode, sub.sub_id AS subId, NULL AS thirdCode,
+               sub.is_deleted AS isDeleted, sub.create_time AS createdAt,
+               sub.update_time AS updatedAt,
+               (SELECT COUNT(*) FROM bas_material_thirdcat child
+                WHERE child.sub_code = sub.sub_code AND child.is_deleted = 0) AS childCount,
+               (SELECT COUNT(*) FROM md_material material
+                WHERE material.sub_id = sub.sub_id
+                  AND material.is_deleted = 0) AS materialCount,
+               NULL AS remark
+        FROM bas_material_subcategory sub
+        JOIN bas_material_category cat ON cat.cat_code = sub.cat_code
+        UNION ALL
+        SELECT third.third_id + 3000000000 AS id, sub.sub_id + 2000000000 AS parentId,
+               third.third_code AS categoryCode, third.third_name AS categoryName,
+               3 AS levelNo,
+               CONCAT_WS(' / ', cat.cat_name, sub.sub_name, third.third_name) AS categoryPath,
+               sub.sub_name AS parentName, NULL AS defaultWarehouseZone,
+               NULL AS matFlag, third.third_id AS sortNo, third.status,
+               cat.cat_code AS catCode, sub.sub_id AS subId, third.third_code AS thirdCode,
+               third.is_deleted AS isDeleted, third.create_time AS createdAt,
+               third.update_time AS updatedAt, 0 AS childCount,
+               (SELECT COUNT(*) FROM md_material material
+                WHERE material.third_code = third.third_code
+                  AND material.is_deleted = 0) AS materialCount,
+               third.remark
+        FROM bas_material_thirdcat third
+        JOIN bas_material_subcategory sub ON sub.sub_code = third.sub_code
+        JOIN bas_material_category cat ON cat.cat_code = sub.cat_code
+    </sql>
 
     <select id="categories" resultType="com.feitai.crm.model.master.MaterialCategory">
-        SELECT id, parent_id AS parentId, category_code AS categoryCode,
-               category_name AS categoryName, level_no AS levelNo
-        FROM erp_material_category WHERE status = 1 ORDER BY category_code
+        SELECT category.*
+        FROM (<include refid="categoryRows"/>) category
+        ORDER BY category.levelNo, category.categoryCode
     </select>
 
+    <select id="findCategory" resultType="com.feitai.crm.model.master.MaterialCategory">
+        SELECT category.*
+        FROM (<include refid="categoryRows"/>) category
+        WHERE category.id = #{id}
+    </select>
+
+    <select id="findCategoryIdByCode" resultType="java.lang.Long">
+        SELECT category.id
+        FROM (<include refid="categoryRows"/>) category
+        WHERE category.categoryCode = #{categoryCode}
+        <if test="excludeId != null">
+            AND category.id != #{excludeId}
+        </if>
+        LIMIT 1
+    </select>
+
+    <insert id="insertCategory">
+        <choose>
+            <when test="levelNo == 1">
+                INSERT INTO bas_material_category
+                    (cat_code, cat_name, default_wh, remark, status, is_deleted)
+                VALUES
+                    (#{request.categoryCode}, #{request.categoryName},
+                     #{request.defaultWarehouseZone}, #{request.remark},
+                     #{request.status}, 0)
+            </when>
+            <when test="levelNo == 2">
+                INSERT INTO bas_material_subcategory
+                    (sub_code, cat_code, sub_name, mat_flag, status, is_deleted)
+                SELECT #{request.categoryCode}, parent.cat_code,
+                       #{request.categoryName}, #{request.matFlag},
+                       #{request.status}, 0
+                FROM bas_material_category parent
+                WHERE parent.cat_id = #{request.parentId} - 1000000000
+                  AND parent.is_deleted = 0
+            </when>
+            <otherwise>
+                INSERT INTO bas_material_thirdcat
+                    (third_code, sub_code, third_name, remark, status, is_deleted)
+                SELECT #{request.categoryCode}, parent.sub_code,
+                       #{request.categoryName}, #{request.remark},
+                       #{request.status}, 0
+                FROM bas_material_subcategory parent
+                WHERE parent.sub_id = #{request.parentId} - 2000000000
+                  AND parent.is_deleted = 0
+            </otherwise>
+        </choose>
+    </insert>
+
+    <update id="updateCategory">
+        <choose>
+            <when test="levelNo == 1">
+                UPDATE bas_material_category
+                SET cat_code = #{request.categoryCode},
+                    cat_name = #{request.categoryName},
+                    default_wh = #{request.defaultWarehouseZone},
+                    status = #{request.status},
+                    remark = #{request.remark}
+                WHERE cat_id = #{id} - 1000000000
+            </when>
+            <when test="levelNo == 2">
+                UPDATE bas_material_subcategory
+                SET sub_code = #{request.categoryCode},
+                    cat_code = LEFT(#{request.categoryCode}, 2),
+                    sub_name = #{request.categoryName},
+                    mat_flag = #{request.matFlag},
+                    status = #{request.status}
+                WHERE sub_id = #{id} - 2000000000
+            </when>
+            <otherwise>
+                UPDATE bas_material_thirdcat
+                SET third_code = #{request.categoryCode},
+                    sub_code = LEFT(#{request.categoryCode}, 5),
+                    third_name = #{request.categoryName},
+                    remark = #{request.remark},
+                    status = #{request.status}
+                WHERE third_id = #{id} - 3000000000
+            </otherwise>
+        </choose>
+    </update>
+
+    <select id="categoryChildCount" resultType="java.lang.Integer">
+        SELECT CASE
+            WHEN #{id} >= 3000000000 THEN 0
+            WHEN #{id} >= 2000000000 THEN (
+                SELECT COUNT(*) FROM bas_material_thirdcat
+                WHERE sub_code = (
+                    SELECT sub_code FROM bas_material_subcategory
+                    WHERE sub_id = #{id} - 2000000000
+                )
+                  AND is_deleted = 0
+            )
+            ELSE (
+                SELECT COUNT(*) FROM bas_material_subcategory
+                WHERE cat_code = (
+                    SELECT cat_code FROM bas_material_category
+                    WHERE cat_id = #{id} - 1000000000
+                )
+                  AND is_deleted = 0
+            )
+        END
+    </select>
+
+    <select id="categoryMaterialCount" resultType="java.lang.Integer">
+        SELECT CASE
+            WHEN #{id} >= 3000000000 THEN (
+                SELECT COUNT(*) FROM md_material
+                WHERE third_code = (
+                    SELECT third_code FROM bas_material_thirdcat
+                    WHERE third_id = #{id} - 3000000000
+                )
+                  AND is_deleted = 0
+            )
+            WHEN #{id} >= 2000000000 THEN (
+                SELECT COUNT(*) FROM md_material
+                WHERE sub_id = #{id} - 2000000000 AND is_deleted = 0
+            )
+            ELSE (
+                SELECT COUNT(*) FROM md_material
+                WHERE cat_code = (
+                    SELECT cat_code FROM bas_material_category
+                    WHERE cat_id = #{id} - 1000000000
+                )
+                  AND is_deleted = 0
+            )
+        END
+    </select>
+
+    <update id="deleteCategory">
+        <choose>
+            <when test="levelNo == 1">
+                UPDATE bas_material_category
+                SET is_deleted = 1, status = 0
+                WHERE cat_id = #{id} - 1000000000
+            </when>
+            <when test="levelNo == 2">
+                UPDATE bas_material_subcategory
+                SET is_deleted = 1, status = 0
+                WHERE sub_id = #{id} - 2000000000
+            </when>
+            <otherwise>
+                UPDATE bas_material_thirdcat
+                SET is_deleted = 1, status = 0
+                WHERE third_id = #{id} - 3000000000
+            </otherwise>
+        </choose>
+    </update>
+
     <select id="materials" resultType="com.feitai.crm.model.master.MaterialView">
-        SELECT m.id, m.material_code AS materialCode, m.material_name AS materialName,
-               m.specification, m.category_id AS categoryId, c.category_name AS categoryName,
-               m.material_type AS materialType, m.unit_code AS unitCode,
-               m.standard_cost AS standardCost, m.sale_price AS salePrice,
-               m.safety_stock AS safetyStock, m.status, m.remark
-        FROM erp_material m LEFT JOIN erp_material_category c ON c.id = m.category_id
-        WHERE m.deleted = 0 ORDER BY m.material_code
+        SELECT m.id, m.part_no AS materialCode, m.part_name AS materialName,
+               m.spec_text AS specification,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.brand')) AS brand,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.series_code')) AS seriesCode,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.product_series')) AS productSeries,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.capacitance_code')) AS capacitanceCode,
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.nominal_capacitance'))
+                    AS DECIMAL(18, 4)) AS nominalCapacitance,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.capacitance_tolerance'))
+                   AS capacitanceTolerance,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.tolerance_code')) AS toleranceCode,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.voltage_code')) AS voltageCode,
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.rated_voltage'))
+                    AS DECIMAL(18, 4)) AS ratedVoltage,
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.diameter_mm'))
+                    AS DECIMAL(10, 2)) AS diameterMm,
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.height_mm'))
+                    AS DECIMAL(10, 2)) AS heightMm,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.case_size_code')) AS caseSizeCode,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.lead_type')) AS leadType,
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.cp_wire_diameter_mm'))
+                    AS DECIMAL(10, 3)) AS cpWireDiameterMm,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.forming_method')) AS formingMethod,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.forming_size')) AS formingSize,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.seal_material')) AS sealMaterial,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.cover_material')) AS coverMaterial,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.sleeve_material')) AS sleeveMaterial,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.sleeve_color')) AS sleeveColor,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.print_color')) AS printColor,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.brand_code')) AS brandCode,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.special_code')) AS specialCode,
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.test_frequency_hz'))
+                    AS DECIMAL(18, 2)) AS testFrequencyHz,
+               JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.package_spec')) AS packageSpec,
+               COALESCE(third.third_id + 3000000000, sub.sub_id + 2000000000) AS categoryId,
+               COALESCE(third.third_name, sub.sub_name) AS categoryName,
+               CONCAT_WS(' / ', cat.cat_name, sub.sub_name, third.third_name) AS categoryPath,
+               CASE m.material_kind
+                   WHEN 2 THEN 'FINISHED'
+                   WHEN 3 THEN 'SEMI_FINISHED'
+                   ELSE 'RAW'
+               END AS materialType,
+               unit.unit_code AS unitCode,
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.standard_cost'))
+                    AS DECIMAL(18, 4)) AS standardCost,
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(m.ext_json, '$.sale_price'))
+                    AS DECIMAL(18, 4)) AS salePrice,
+               m.safe_stock AS safetyStock, m.is_valid AS status, m.remark,
+               m.part_no AS partNo, m.part_name AS partName, m.mat_flag AS matFlag,
+               m.material_kind AS materialKind, m.cat_code AS catCode,
+               m.sub_id AS subId, m.third_code AS thirdCode, m.spec_text AS specText,
+               m.unit_id AS unitId, m.safe_stock AS safeStock,
+               m.parse_json AS parseJson, m.ext_json AS extJson,
+               m.supplier_code AS supplierCode, m.is_bom_use AS isBomUse,
+               m.is_danger AS isDanger, m.is_valuable AS isValuable,
+               m.is_valid AS isValid, m.created_by AS createdBy,
+               m.created_at AS createdAt, m.updated_by AS updatedBy,
+               m.updated_at AS updatedAt, m.is_deleted AS isDeleted
+        FROM md_material m
+        JOIN bas_material_subcategory sub ON sub.sub_id = m.sub_id
+        JOIN bas_material_category cat ON cat.cat_code = sub.cat_code
+        LEFT JOIN bas_material_thirdcat third ON third.third_code = m.third_code
+        JOIN base_unit unit ON unit.id = m.unit_id
+        WHERE m.is_deleted = 0 ORDER BY m.part_no
     </select>
 
     <insert id="insertMaterial">
-        INSERT INTO erp_material
-            (material_code, material_name, specification, category_id, material_type, unit_code,
-             standard_cost, sale_price, safety_stock, status, remark)
-        VALUES (#{materialCode}, #{materialName}, #{specification}, #{categoryId}, #{materialType},
-                #{unitCode}, #{standardCost}, #{salePrice}, #{safetyStock}, #{status}, #{remark})
+        INSERT INTO md_material
+            (part_no, part_name, mat_flag, material_kind, cat_code, sub_id, third_code,
+             spec_text, unit_id, safe_stock, parse_json, ext_json, supplier_code,
+             is_bom_use, is_danger, is_valuable, is_valid, is_deleted, remark)
+        VALUES
+            (#{request.materialCode}, #{request.materialName}, #{request.matFlag},
+             #{request.materialKind}, #{request.catCode}, #{request.subId},
+             #{request.thirdCode}, #{request.specText}, #{request.unitId},
+             #{request.safetyStock}, #{request.parseJson}, #{request.extJson},
+             #{request.supplierCode}, #{request.isBomUse}, #{request.isDanger},
+             #{request.isValuable}, #{request.status}, 0, #{request.remark})
     </insert>
 
     <update id="updateMaterial">
-        UPDATE erp_material SET material_code = #{materialCode}, material_name = #{materialName},
-            specification = #{specification}, category_id = #{categoryId},
-            material_type = #{materialType}, unit_code = #{unitCode},
-            standard_cost = #{standardCost}, sale_price = #{salePrice},
-            safety_stock = #{safetyStock}, status = #{status}, remark = #{remark}
-        WHERE id = #{id}
+        UPDATE md_material material
+        SET material.part_no = #{request.materialCode},
+            material.part_name = #{request.materialName},
+            material.mat_flag = #{request.matFlag},
+            material.material_kind = #{request.materialKind},
+            material.cat_code = #{request.catCode},
+            material.sub_id = #{request.subId},
+            material.third_code = #{request.thirdCode},
+            material.spec_text = #{request.specText},
+            material.unit_id = #{request.unitId},
+            material.safe_stock = #{request.safetyStock},
+            material.parse_json = #{request.parseJson},
+            material.ext_json = #{request.extJson},
+            material.supplier_code = #{request.supplierCode},
+            material.is_bom_use = #{request.isBomUse},
+            material.is_danger = #{request.isDanger},
+            material.is_valuable = #{request.isValuable},
+            material.is_valid = #{request.status},
+            material.remark = #{request.remark}
+        WHERE material.id = #{id}
+          AND material.is_deleted = 0
     </update>
 
+    <insert id="syncMaterialCompatibility">
+        INSERT INTO erp_material
+            (id, material_code, material_name, specification, brand, series_code,
+             product_series, capacitance_code, nominal_capacitance,
+             capacitance_tolerance, tolerance_code, voltage_code, rated_voltage,
+             diameter_mm, height_mm, case_size_code, lead_type, cp_wire_diameter_mm,
+             forming_method, forming_size, seal_material, cover_material,
+             sleeve_material, sleeve_color, print_color, brand_code, special_code,
+             test_frequency_hz, package_spec, category_id, material_type, unit_code,
+             standard_cost, sale_price, safety_stock, status, remark, created_at,
+             updated_at, deleted)
+        SELECT material.id, material.part_no, material.part_name, material.spec_text,
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.brand')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.series_code')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.product_series')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.capacitance_code')),
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.nominal_capacitance'))
+                    AS DECIMAL(18, 4)),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.capacitance_tolerance')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.tolerance_code')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.voltage_code')),
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.rated_voltage'))
+                    AS DECIMAL(18, 4)),
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.diameter_mm'))
+                    AS DECIMAL(10, 2)),
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.height_mm'))
+                    AS DECIMAL(10, 2)),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.case_size_code')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.lead_type')),
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.cp_wire_diameter_mm'))
+                    AS DECIMAL(10, 3)),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.forming_method')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.forming_size')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.seal_material')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.cover_material')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.sleeve_material')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.sleeve_color')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.print_color')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.brand_code')),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.special_code')),
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.test_frequency_hz'))
+                    AS DECIMAL(18, 2)),
+               JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.package_spec')),
+               COALESCE(third.third_id + 3000000000, sub.sub_id + 2000000000),
+               CASE material.material_kind
+                   WHEN 2 THEN 'FINISHED'
+                   WHEN 3 THEN 'SEMI_FINISHED'
+                   ELSE 'RAW'
+               END,
+               unit.unit_code,
+               COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.standard_cost'))
+                    AS DECIMAL(18, 4)), 0),
+               COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(material.ext_json, '$.sale_price'))
+                    AS DECIMAL(18, 4)), 0),
+               material.safe_stock, material.is_valid, material.remark,
+               material.created_at, material.updated_at, material.is_deleted
+        FROM md_material material
+        JOIN bas_material_subcategory sub ON sub.sub_id = material.sub_id
+        JOIN bas_material_category cat ON cat.cat_code = sub.cat_code
+        LEFT JOIN bas_material_thirdcat third ON third.third_code = material.third_code
+        JOIN base_unit unit ON unit.id = material.unit_id
+        WHERE material.id = #{id}
+        ON DUPLICATE KEY UPDATE
+            material_code = VALUES(material_code),
+            material_name = VALUES(material_name),
+            specification = VALUES(specification),
+            brand = VALUES(brand),
+            series_code = VALUES(series_code),
+            product_series = VALUES(product_series),
+            capacitance_code = VALUES(capacitance_code),
+            nominal_capacitance = VALUES(nominal_capacitance),
+            capacitance_tolerance = VALUES(capacitance_tolerance),
+            tolerance_code = VALUES(tolerance_code),
+            voltage_code = VALUES(voltage_code),
+            rated_voltage = VALUES(rated_voltage),
+            diameter_mm = VALUES(diameter_mm),
+            height_mm = VALUES(height_mm),
+            case_size_code = VALUES(case_size_code),
+            lead_type = VALUES(lead_type),
+            cp_wire_diameter_mm = VALUES(cp_wire_diameter_mm),
+            forming_method = VALUES(forming_method),
+            forming_size = VALUES(forming_size),
+            seal_material = VALUES(seal_material),
+            cover_material = VALUES(cover_material),
+            sleeve_material = VALUES(sleeve_material),
+            sleeve_color = VALUES(sleeve_color),
+            print_color = VALUES(print_color),
+            brand_code = VALUES(brand_code),
+            special_code = VALUES(special_code),
+            test_frequency_hz = VALUES(test_frequency_hz),
+            package_spec = VALUES(package_spec),
+            category_id = VALUES(category_id),
+            material_type = VALUES(material_type),
+            unit_code = VALUES(unit_code),
+            standard_cost = VALUES(standard_cost),
+            sale_price = VALUES(sale_price),
+            safety_stock = VALUES(safety_stock),
+            status = VALUES(status),
+            remark = VALUES(remark),
+            deleted = VALUES(deleted)
+    </insert>
+
     <select id="findMaterialIdByCode" resultType="java.lang.Long">
-        SELECT id FROM erp_material WHERE material_code = #{materialCode} AND deleted = 0
+        SELECT id FROM md_material WHERE part_no = #{materialCode} AND is_deleted = 0
     </select>
 
     <select id="findMaterialId" resultType="java.lang.Long">
-        SELECT id FROM erp_material WHERE id = #{id} AND deleted = 0
+        SELECT id FROM md_material WHERE id = #{id} AND is_deleted = 0
+    </select>
+
+    <select id="findMaterialType" resultType="java.lang.String">
+        SELECT CASE material_kind
+                   WHEN 2 THEN 'FINISHED'
+                   WHEN 3 THEN 'SEMI_FINISHED'
+                   ELSE 'RAW'
+               END
+        FROM md_material WHERE id = #{id} AND is_deleted = 0
     </select>
 
     <select id="materialUsageCount" resultType="java.lang.Integer">
         SELECT (SELECT COUNT(*) FROM erp_bom_item WHERE material_id = #{id}) +
-               (SELECT COUNT(*) FROM inv_stock WHERE material_id = #{id} AND quantity &lt;&gt; 0)
+               (SELECT COUNT(*) FROM inv_stock WHERE material_id = #{id} AND quantity &lt;&gt; 0) +
+               (SELECT COUNT(*) FROM erp_customer_material
+                WHERE material_id = #{id} AND deleted = 0)
     </select>
 
     <update id="deleteMaterial">
-        UPDATE erp_material SET deleted = 1, status = 0 WHERE id = #{id}
+        UPDATE md_material
+        SET is_deleted = 1, is_valid = 0
+        WHERE id = #{id}
     </update>
 
     <select id="suppliers" resultType="com.feitai.crm.model.master.SupplierView">
         SELECT id, supplier_code AS supplierCode, supplier_name AS supplierName,
+               material_code AS materialCode,
                contact_name AS contactName, mobile, email, address, status, remark
         FROM erp_supplier WHERE deleted = 0 ORDER BY supplier_code
     </select>
 
     <insert id="insertSupplier">
         INSERT INTO erp_supplier
-            (supplier_code, supplier_name, contact_name, mobile, email, address, status, remark)
-        VALUES (#{supplierCode}, #{supplierName}, #{contactName}, #{mobile}, #{email},
+            (supplier_code, supplier_name, material_code, contact_name, mobile,
+             email, address, status, remark)
+        VALUES (#{supplierCode}, #{supplierName}, #{materialCode},
+                #{contactName}, #{mobile}, #{email},
                 #{address}, #{status}, #{remark})
     </insert>
 
     <update id="updateSupplier">
         UPDATE erp_supplier SET supplier_code = #{supplierCode}, supplier_name = #{supplierName},
-            contact_name = #{contactName}, mobile = #{mobile}, email = #{email},
+            material_code = #{materialCode}, contact_name = #{contactName},
+            mobile = #{mobile}, email = #{email},
             address = #{address}, status = #{status}, remark = #{remark}
         WHERE id = #{id}
     </update>
 
     <select id="findSupplierIdByCode" resultType="java.lang.Long">
-        SELECT id FROM erp_supplier WHERE supplier_code = #{supplierCode} AND deleted = 0
+        SELECT id FROM erp_supplier
+        WHERE supplier_code = #{supplierCode} AND deleted = 0
+    </select>
+
+    <select id="findActiveSupplierIdByCode" resultType="java.lang.Long">
+        SELECT id FROM erp_supplier
+        WHERE supplier_code = #{supplierCode} AND status = 1 AND deleted = 0
+    </select>
+
+    <select id="findSupplierIdByMaterialCode" resultType="java.lang.Long">
+        SELECT id FROM erp_supplier
+        WHERE material_code = #{materialCode} AND status = 1 AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="findSupplierMaterialCodeOwner" resultType="java.lang.Long">
+        SELECT id FROM erp_supplier
+        WHERE material_code = #{materialCode}
+          AND deleted = 0
+          <if test="excludeId != null">
+              AND id != #{excludeId}
+          </if>
+        LIMIT 1
     </select>
 
     <select id="findSupplierId" resultType="java.lang.Long">
@@ -126,9 +565,71 @@
         UPDATE erp_customer SET deleted = 1, status = 0 WHERE id = #{id}
     </update>
 
+    <select id="customerMaterials" resultType="com.feitai.crm.model.master.CustomerMaterialView">
+        SELECT cm.id, cm.customer_id AS customerId, c.customer_code AS customerCode,
+               c.customer_name AS customerName, cm.material_id AS materialId,
+               m.material_code AS materialCode, m.material_name AS materialName,
+               m.specification AS materialSpecification,
+               cm.customer_part_no AS customerPartNo,
+               cm.customer_product_name AS customerProductName,
+               cm.customer_spec AS customerSpec, cm.status, cm.remark
+        FROM erp_customer_material cm
+        JOIN erp_customer c ON c.id = cm.customer_id
+        JOIN erp_material m ON m.id = cm.material_id
+        WHERE cm.deleted = 0
+        ORDER BY c.customer_code, cm.customer_part_no
+    </select>
+
+    <insert id="insertCustomerMaterial">
+        INSERT INTO erp_customer_material
+            (customer_id, material_id, customer_part_no, customer_product_name,
+             customer_spec, status, remark)
+        VALUES (#{request.customerId}, #{request.materialId}, #{request.customerPartNo},
+                #{request.customerProductName}, #{request.customerSpec},
+                #{request.status}, #{request.remark})
+    </insert>
+
+    <update id="updateCustomerMaterial">
+        UPDATE erp_customer_material
+        SET customer_id = #{request.customerId}, material_id = #{request.materialId},
+            customer_part_no = #{request.customerPartNo},
+            customer_product_name = #{request.customerProductName},
+            customer_spec = #{request.customerSpec}, status = #{request.status},
+            remark = #{request.remark}
+        WHERE id = #{id}
+    </update>
+
+    <select id="findCustomerMaterialId" resultType="java.lang.Long">
+        SELECT id FROM erp_customer_material WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <select id="findCustomerMaterialIdByPartNo" resultType="java.lang.Long">
+        SELECT id FROM erp_customer_material
+        WHERE customer_id = #{customerId} AND customer_part_no = #{customerPartNo}
+          AND deleted = 0
+    </select>
+
+    <update id="deleteCustomerMaterial">
+        UPDATE erp_customer_material SET deleted = 1, status = 0 WHERE id = #{id}
+    </update>
+
     <select id="warehouses" resultType="com.feitai.crm.model.master.WarehouseView">
         SELECT w.id, w.warehouse_code AS warehouseCode, w.warehouse_name AS warehouseName,
-               w.manager_name AS managerName, w.address, w.status,
+               w.manager_name AS managerName, w.address,
+               w.zone_code AS zoneCode, w.zone_type AS zoneType,
+               w.storage_method AS storageMethod,
+               w.allowed_materials AS allowedMaterials,
+               w.temperature_min AS temperatureMin,
+               w.temperature_max AS temperatureMax,
+               w.humidity_min AS humidityMin,
+               w.humidity_max AS humidityMax,
+               w.control_level AS controlLevel,
+               w.dual_lock_flag AS dualLockFlag,
+               w.isolation_flag AS isolationFlag,
+               w.inventory_cycle AS inventoryCycle,
+               w.fifo_policy AS fifoPolicy,
+               w.daily_ledger_flag AS dailyLedgerFlag,
+               w.management_requirement AS managementRequirement, w.status,
                (SELECT COUNT(*) FROM inv_stock s WHERE s.warehouse_id = w.id AND s.quantity &lt;&gt; 0)
                AS stockLineCount
         FROM erp_warehouse w WHERE w.deleted = 0 ORDER BY w.warehouse_code
@@ -136,14 +637,47 @@
 
     <insert id="insertWarehouse">
         INSERT INTO erp_warehouse
-            (warehouse_code, warehouse_name, manager_name, address, status)
-        VALUES (#{warehouseCode}, #{warehouseName}, #{managerName}, #{address}, #{status})
+            (warehouse_code, warehouse_name, manager_name, address,
+             zone_code, zone_type, storage_method, allowed_materials,
+             temperature_min, temperature_max, humidity_min, humidity_max,
+             control_level, dual_lock_flag, isolation_flag, inventory_cycle,
+             fifo_policy, daily_ledger_flag, management_requirement, status)
+        VALUES
+            (#{request.warehouseCode}, #{request.warehouseName}, #{request.managerName},
+             #{request.address}, #{request.zoneCode},
+             COALESCE(#{request.zoneType}, 'GENERAL'), #{request.storageMethod},
+             #{request.allowedMaterials}, #{request.temperatureMin},
+             #{request.temperatureMax}, #{request.humidityMin},
+             #{request.humidityMax}, COALESCE(#{request.controlLevel}, 'NORMAL'),
+             COALESCE(#{request.dualLockFlag}, 0), COALESCE(#{request.isolationFlag}, 0),
+             COALESCE(#{request.inventoryCycle}, 'MONTHLY'),
+             COALESCE(#{request.fifoPolicy}, 'FIFO'),
+             COALESCE(#{request.dailyLedgerFlag}, 0),
+             #{request.managementRequirement},
+             COALESCE(#{request.status}, 1))
     </insert>
 
     <update id="updateWarehouse">
-        UPDATE erp_warehouse SET warehouse_code = #{warehouseCode},
-            warehouse_name = #{warehouseName}, manager_name = #{managerName},
-            address = #{address}, status = #{status}
+        UPDATE erp_warehouse SET warehouse_code = #{request.warehouseCode},
+            warehouse_name = #{request.warehouseName},
+            manager_name = #{request.managerName},
+            address = #{request.address},
+            zone_code = #{request.zoneCode},
+            zone_type = COALESCE(#{request.zoneType}, 'GENERAL'),
+            storage_method = #{request.storageMethod},
+            allowed_materials = #{request.allowedMaterials},
+            temperature_min = #{request.temperatureMin},
+            temperature_max = #{request.temperatureMax},
+            humidity_min = #{request.humidityMin},
+            humidity_max = #{request.humidityMax},
+            control_level = COALESCE(#{request.controlLevel}, 'NORMAL'),
+            dual_lock_flag = COALESCE(#{request.dualLockFlag}, 0),
+            isolation_flag = COALESCE(#{request.isolationFlag}, 0),
+            inventory_cycle = COALESCE(#{request.inventoryCycle}, 'MONTHLY'),
+            fifo_policy = COALESCE(#{request.fifoPolicy}, 'FIFO'),
+            daily_ledger_flag = COALESCE(#{request.dailyLedgerFlag}, 0),
+            management_requirement = #{request.managementRequirement},
+            status = COALESCE(#{request.status}, 1)
         WHERE id = #{id}
     </update>
 
@@ -166,7 +700,10 @@
     <select id="boms" resultType="com.feitai.crm.model.master.BomView">
         SELECT b.id, b.bom_code AS bomCode, b.product_id AS productId,
                p.material_code AS productCode, p.material_name AS productName,
-               b.version_no AS versionNo, b.status, b.effective_date AS effectiveDate, b.remark,
+               b.version_no AS versionNo, b.status, b.effective_date AS effectiveDate,
+               b.base_output_quantity AS baseOutputQuantity,
+               b.process_spec AS processSpec,
+               b.special_requirement AS specialRequirement, b.remark,
                (SELECT COUNT(*) FROM erp_bom_item i WHERE i.bom_id = b.id) AS itemCount
         FROM erp_bom b JOIN erp_material p ON p.id = b.product_id
         WHERE b.deleted = 0 ORDER BY b.bom_code
@@ -175,29 +712,41 @@
     <select id="bomHeader" resultType="com.feitai.crm.model.master.BomView">
         SELECT b.id, b.bom_code AS bomCode, b.product_id AS productId,
                p.material_code AS productCode, p.material_name AS productName,
-               b.version_no AS versionNo, b.status, b.effective_date AS effectiveDate, b.remark
+               b.version_no AS versionNo, b.status, b.effective_date AS effectiveDate,
+               b.base_output_quantity AS baseOutputQuantity,
+               b.process_spec AS processSpec,
+               b.special_requirement AS specialRequirement, b.remark
         FROM erp_bom b JOIN erp_material p ON p.id = b.product_id
         WHERE b.id = #{id} AND b.deleted = 0
     </select>
 
     <select id="bomItems" resultType="com.feitai.crm.model.master.BomItemView">
         SELECT i.id, i.material_id AS materialId, m.material_code AS materialCode,
-               m.material_name AS materialName, m.unit_code AS unitCode,
-               i.quantity, i.loss_rate AS lossRate, i.sort_no AS sortNo
+               m.material_name AS materialName, m.specification AS materialSpecification,
+               m.unit_code AS unitCode, i.item_role AS itemRole,
+               i.substitute_group AS substituteGroup, i.primary_flag AS primaryFlag,
+               i.material_spec_constraint AS materialSpecConstraint,
+               i.process_params AS processParams, i.quantity,
+               i.loss_rate AS lossRate, i.sort_no AS sortNo, i.remark
         FROM erp_bom_item i JOIN erp_material m ON m.id = i.material_id
         WHERE i.bom_id = #{bomId} ORDER BY i.sort_no, i.id
     </select>
 
     <insert id="insertBom">
         INSERT INTO erp_bom
-            (bom_code, product_id, version_no, status, effective_date, remark)
-        VALUES (#{bomCode}, #{productId}, #{versionNo}, #{status}, #{effectiveDate}, #{remark})
+            (bom_code, product_id, version_no, status, effective_date,
+             base_output_quantity, process_spec, special_requirement, remark)
+        VALUES (#{bomCode}, #{productId}, #{versionNo}, #{status}, #{effectiveDate},
+                #{baseOutputQuantity}, #{processSpec}, #{specialRequirement}, #{remark})
     </insert>
 
     <update id="updateBom">
         UPDATE erp_bom SET bom_code = #{bomCode}, product_id = #{productId},
             version_no = #{versionNo}, status = #{status},
-            effective_date = #{effectiveDate}, remark = #{remark}
+            effective_date = #{effectiveDate},
+            base_output_quantity = #{baseOutputQuantity},
+            process_spec = #{processSpec}, special_requirement = #{specialRequirement},
+            remark = #{remark}
         WHERE id = #{id}
     </update>
 
@@ -214,8 +763,12 @@
     </delete>
 
     <insert id="insertBomItem">
-        INSERT INTO erp_bom_item (bom_id, material_id, quantity, loss_rate, sort_no)
-        VALUES (#{bomId}, #{materialId}, #{quantity}, #{lossRate}, #{sortNo})
+        INSERT INTO erp_bom_item
+            (bom_id, material_id, item_role, substitute_group, primary_flag,
+             material_spec_constraint, process_params, quantity, loss_rate, sort_no, remark)
+        VALUES (#{bomId}, #{item.materialId}, #{item.itemRole}, #{item.substituteGroup},
+                #{item.primaryFlag}, #{item.materialSpecConstraint}, #{item.processParams},
+                #{item.quantity}, #{item.lossRate}, #{item.sortNo}, #{item.remark})
     </insert>
 
     <update id="deleteBom">
@@ -234,11 +787,32 @@
     </select>
 
     <select id="activeUnitCount" resultType="java.lang.Integer">
-        SELECT COUNT(*) FROM erp_unit WHERE unit_code = #{unitCode} AND status = 1
+        SELECT COUNT(*) FROM base_unit
+        WHERE unit_code = #{unitCode} AND status = 1 AND is_deleted = 0
     </select>
 
-    <select id="activeCategoryCount" resultType="java.lang.Integer">
-        SELECT COUNT(*) FROM erp_material_category WHERE id = #{categoryId} AND status = 1
+    <select id="activeLeafCategoryCount" resultType="java.lang.Integer">
+        SELECT CASE
+            WHEN #{categoryId} >= 3000000000 THEN (
+                SELECT COUNT(*)
+                FROM bas_material_thirdcat third
+                JOIN bas_material_subcategory sub ON sub.sub_code = third.sub_code
+                JOIN bas_material_category cat ON cat.cat_code = sub.cat_code
+                WHERE third.third_id = #{categoryId} - 3000000000
+                  AND third.status = 1 AND third.is_deleted = 0
+                  AND sub.status = 1 AND sub.is_deleted = 0
+                  AND cat.status = 1 AND cat.is_deleted = 0
+            )
+            WHEN #{categoryId} >= 2000000000 THEN (
+                SELECT COUNT(*)
+                FROM bas_material_subcategory sub
+                JOIN bas_material_category cat ON cat.cat_code = sub.cat_code
+                WHERE sub.sub_id = #{categoryId} - 2000000000
+                  AND sub.status = 1 AND sub.is_deleted = 0
+                  AND cat.status = 1 AND cat.is_deleted = 0
+            )
+            ELSE 0
+        END
     </select>
 
 </mapper>
