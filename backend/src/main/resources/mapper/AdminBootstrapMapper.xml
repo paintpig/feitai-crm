@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.AdminBootstrapMapper">
+
+    <select id="findOrganizationId" resultType="java.lang.Long">
+        SELECT id FROM sys_org_unit WHERE org_code = #{orgCode} AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="findPositionId" resultType="java.lang.Long">
+        SELECT id FROM sys_position
+        WHERE position_code = #{positionCode} AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="findRoleId" resultType="java.lang.Long">
+        SELECT id FROM sys_role
+        WHERE role_code = #{roleCode} AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="findAdminEmployees" resultType="java.lang.Long">
+        SELECT id FROM hr_employee WHERE employee_no = 'ADMIN001' AND deleted = 0
+    </select>
+
+    <insert id="insertAdminEmployee">
+        INSERT INTO hr_employee
+            (employee_no, full_name, gender, hire_date, employment_status)
+        VALUES
+            ('ADMIN001', '系统管理员', 'U', CURRENT_DATE, 'ACTIVE')
+    </insert>
+
+    <select id="findAdminEmployeeId" resultType="java.lang.Long">
+        SELECT id FROM hr_employee WHERE employee_no = 'ADMIN001' AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="countEmployeeAssignment" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM hr_employee_assignment
+        WHERE employee_id = #{employeeId} AND primary_flag = 1 AND deleted = 0
+    </select>
+
+    <insert id="insertEmployeeAssignment">
+        INSERT INTO hr_employee_assignment
+            (employee_id, org_id, position_id, primary_flag, effective_from, status)
+        VALUES
+            (#{employeeId}, #{orgId}, #{positionId}, 1, CURRENT_DATE, 1)
+    </insert>
+
+    <select id="findAdminUser" resultType="com.feitai.crm.model.access.LoginUser">
+        SELECT id, password_hash AS passwordHash
+        FROM sys_user
+        WHERE username = 'admin' AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <insert id="insertAdminUser">
+        INSERT INTO sys_user
+            (employee_id, username, password_hash, account_type, status, must_change_password)
+        VALUES
+            (#{employeeId}, 'admin', #{passwordHash}, 'EMPLOYEE', 1, 1)
+    </insert>
+
+    <select id="findAdminUserId" resultType="java.lang.Long">
+        SELECT id FROM sys_user WHERE username = 'admin' AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <update id="updateAdminPassword">
+        UPDATE sys_user
+        SET password_hash = #{passwordHash},
+            must_change_password = 1,
+            failed_login_count = 0,
+            locked_until = NULL,
+            token_version = token_version + 1
+        WHERE id = #{userId} AND deleted = 0
+    </update>
+
+    <select id="countGrant" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM sys_user_role
+        WHERE user_id = #{userId} AND role_id = #{roleId} AND deleted = 0
+    </select>
+
+    <insert id="insertGrant">
+        INSERT INTO sys_user_role
+            (user_id, role_id, grant_org_id, data_scope_type, status)
+        VALUES
+            (#{userId}, #{roleId}, #{companyId}, 'ALL', 1)
+    </insert>
+</mapper>

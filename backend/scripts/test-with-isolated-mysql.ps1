@@ -82,7 +82,7 @@ try {
 
     Push-Location (Join-Path $PSScriptRoot '..')
     try {
-        & .\mvnw.cmd test
+        & .\mvnw.cmd clean test
         if ($LASTEXITCODE -ne 0) {
             throw "Backend tests failed with exit code $LASTEXITCODE"
         }

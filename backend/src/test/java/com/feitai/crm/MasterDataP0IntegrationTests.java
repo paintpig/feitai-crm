@@ -532,6 +532,85 @@ class MasterDataP0IntegrationTests {
     }
 
     @Test
+    void seedMaterialsExposeStoredSpecificationDetailsForEditing() throws Exception {
+        String token = loginAdmin();
+        JsonNode master = read(mockMvc.perform(get("/api/erp/master")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andReturn());
+        Map<String, Map<String, String>> expected = new LinkedHashMap<>();
+        expected.put("1132.0HX100LH06065", mapOf(
+                "voltage", "132.0",
+                "supplierCode", "HX",
+                "foilModel", "100LH06",
+                "widthMm", "6.5"));
+        expected.put("2GY50CL04-2065", mapOf(
+                "supplierCode", "GY",
+                "foilModel", "50CL04-2",
+                "widthMm", "6.5"));
+        expected.put("5CP-01", mapOf("electrolyteModel", "CP-01"));
+        expected.put("6080118AN", mapOf(
+                "diameterMm", "8.0",
+                "heightMm", "11.8",
+                "burstCode", "A",
+                "neckCode", "N"));
+        expected.put("7RP0732611", mapOf(
+                "rubberMaterial", "R",
+                "rubberAppearance", "P",
+                "diameterMm", "7.3",
+                "thicknessMm", "2.6",
+                "holeDiameterMm", "1.1"));
+        expected.put("RHS121M2G18303V1AZCZ30", mapOf(
+                "leadType", "R",
+                "seriesCode", "HS",
+                "capacitanceCode", "121",
+                "toleranceCode", "M",
+                "voltageCode", "2G",
+                "diameterCode", "18",
+                "heightCode", "30",
+                "sealCode", "3",
+                "sleeveCode", "V",
+                "brandCode", "1",
+                "specialCode", "AZ",
+                "formingCode", "CZ",
+                "formingSizeCode", "30"));
+        expected.put("SP-DJ-001", mapOf("genericIdentifier", "SPDJ001"));
+        expected.put("SP-HJ-001", mapOf("genericIdentifier", "SPHJ001"));
+        expected.put("SP-LH-001", mapOf("genericIdentifier", "SPLH001"));
+
+        for (Map.Entry<String, Map<String, String>> materialEntry : expected.entrySet()) {
+            JsonNode material = rowByField(
+                    master.path("materials"),
+                    "materialCode",
+                    materialEntry.getKey());
+            JsonNode ruleInputs = objectMapper
+                    .readTree(material.path("extJson").asText())
+                    .path("material_rule_inputs");
+            JsonNode parsedRuleInputs = objectMapper
+                    .readTree(material.path("parseJson").asText())
+                    .path("rule_inputs");
+            for (Map.Entry<String, String> field : materialEntry.getValue().entrySet()) {
+                org.junit.jupiter.api.Assertions.assertEquals(
+                        field.getValue(),
+                        ruleInputs.path(field.getKey()).asText(),
+                        materialEntry.getKey() + "." + field.getKey());
+                org.junit.jupiter.api.Assertions.assertEquals(
+                        field.getValue(),
+                        parsedRuleInputs.path(field.getKey()).asText(),
+                        materialEntry.getKey() + ".parseJson." + field.getKey());
+            }
+        }
+    }
+
+    private Map<String, String> mapOf(String... values) {
+        Map<String, String> result = new LinkedHashMap<>();
+        for (int index = 0; index < values.length; index += 2) {
+            result.put(values[index], values[index + 1]);
+        }
+        return result;
+    }
+
+    @Test
     void secondLevelMaterialCrudStaysInSyncWithCompatibilityTable() throws Exception {
         String token = loginAdmin();
         String modelCode = "Z" + UUID.randomUUID().toString()

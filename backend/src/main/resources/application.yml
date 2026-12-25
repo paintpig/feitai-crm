@@ -33,6 +33,7 @@ app:
     expiration-hours: 12
   bootstrap:
     admin-password: ${FEITAI_BOOTSTRAP_ADMIN_PASSWORD:}
+    # Enables the repeatable Flyway dataset under classpath:db/demo.
     sample-data-enabled: ${APP_BOOTSTRAP_SAMPLE_DATA_ENABLED:false}
   authorization-cache:
     ttl-seconds: 300

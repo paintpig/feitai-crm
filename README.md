@@ -35,6 +35,22 @@ feitai-crm/
 管理员首次登录或初始密码被自动轮换后，必须先完成改密才能访问业务页面。
 数据库密码和 JWT 密钥从 `backend/.env` 读取。
 
+## 数据初始化
+
+系统不再通过 `DataInitializer` 写入业务和基础资料，初始化数据全部由数据库
+脚本维护：
+
+- `backend/src/main/resources/db/migration`：所有环境必须执行的结构迁移和系统
+  基础数据，包括组织、岗位、权限资源、内置角色等。
+- `backend/src/main/resources/db/demo`：仅在
+  `APP_BOOTSTRAP_SAMPLE_DATA_ENABLED=true` 时加载的演示数据，包括示例物料、
+  往来单位、BOM、期初库存、设备和备件。
+- `AdminAccountBootstrap`：仅负责从环境变量创建或轮换管理员账号、对密码进行
+  BCrypt 加密并确保超级管理员授权，不再维护任何业务初始化数据。
+
+后续调整菜单、权限或系统基础数据时，应新增 Flyway 版本迁移；演示资料可调整
+`R__demo_data.sql`，开发与测试环境会自动重新校验并幂等执行。
+
 ## 本地运行
 
 ### 后端

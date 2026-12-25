@@ -117,14 +117,24 @@ const materialCategoryTree = computed(() => activeCategoryTree.value)
 
 const materialCodePreview = computed(() => {
   if (editingId.value) return '现有物料编码已锁定'
-  if (!form.categoryId) return '选择分类并填写规则字段后自动生成'
+  if (!form.categoryId) return '选择分类并填写规格详情后自动生成'
   if (previewCodeError.value) return previewCodeError.value
-  if (ruleLoading.value) return '正在加载料号规则...'
-  if (!ruleProfile.value) return '料号规则暂不可用'
-  if (previewingCode.value) return '正在按规则生成...'
+  if (ruleLoading.value) return '正在加载规格详情...'
+  if (!ruleProfile.value) return '规格详情暂不可用'
+  if (previewingCode.value) return '正在按规格生成物料编码...'
   const inputError = materialRuleInputError()
   if (inputError) return inputError
   return form.partNo ? `系统已生成：${form.partNo}` : '等待生成'
+})
+
+const materialSpecDescription = computed(() => {
+  if (!ruleProfile.value) return ''
+  if (editingId.value) {
+    return '以下为该物料已保存的规格参数；分类、名称和物料编码创建后不可修改。'
+  }
+  return ruleProfile.value.officialRule
+    ? '以下字段为工厂正式规格参数，用于核对物料规格并生成物料编码。'
+    : '以下字段为系统通用规格参数，填写后用于生成物料编码。'
 })
 
 const categoryFormLevel = computed(() => {
@@ -354,7 +364,7 @@ function onMaterialCategoryChange(categoryId) {
 
 function materialRuleInputError() {
   if (!ruleProfile.value) {
-    return '请先选择物料分类，等待系统加载编码规则'
+    return '请先选择物料分类，等待系统加载规格详情'
   }
   for (const field of ruleProfile.value.fields || []) {
     if (!field.required) continue
@@ -1198,7 +1208,7 @@ onMounted(load)
               style="width: 100%"
             />
             <span class="muted" style="font-size: 12px">
-              分类决定动态表单、物料名称及料号规则；创建后分类不可修改。
+              分类决定规格详情、物料名称及物料编码；创建后分类不可修改。
             </span>
           </el-form-item>
           <el-form-item label="物料种类（系统判断）">
@@ -1212,7 +1222,7 @@ onMounted(load)
               v-model="form.partNo"
               disabled
               maxlength="64"
-              placeholder="填写全部规则字段后自动生成"
+              placeholder="填写完整规格详情后自动生成"
             />
             <span class="muted" style="font-size: 12px">
               {{ materialCodePreview }}
@@ -1262,25 +1272,25 @@ onMounted(load)
           </el-form-item>
         </div>
 
-        <el-divider content-position="left">分类料号规则</el-divider>
+        <el-divider content-position="left">规格详情</el-divider>
         <div v-loading="ruleLoading" class="material-rule-panel">
           <div v-if="!form.categoryId" class="material-rule-empty">
             <strong>请先选择物料分类</strong>
-            <span>系统将按照所选分类加载对应的信息表单和料号生成规则。</span>
+            <span>系统将按照所选分类加载对应的规格详情。</span>
           </div>
           <template v-else-if="ruleProfile">
             <div class="material-rule-head">
               <div>
                 <div class="material-rule-title">
-                  <strong>{{ ruleProfile.ruleName }}</strong>
+                  <strong>规格详情</strong>
                   <el-tag :type="ruleProfile.officialRule ? 'primary' : 'warning'" size="small">
-                    {{ ruleProfile.officialRule ? '工厂正式规则' : '系统通用规则' }}
+                    {{ ruleProfile.categoryName }}
                   </el-tag>
                 </div>
-                <p>{{ ruleProfile.description }}</p>
+                <p>{{ materialSpecDescription }}</p>
               </div>
               <div class="material-rule-code">
-                <span>编码预览</span>
+                <span>物料编码</span>
                 <code>{{ materialCodePreview }}</code>
               </div>
             </div>
@@ -1349,9 +1359,9 @@ onMounted(load)
               </el-form-item>
             </div>
             <div class="material-rule-foot">
-              <span>规则版本：{{ ruleProfile.ruleVersion }}</span>
+              <span>规格版本：{{ ruleProfile.ruleVersion }}</span>
               <span>依据：{{ ruleProfile.sourceDocument }}</span>
-              <span v-if="editingId">规则编码、分类和名称已锁定，仅可维护其他业务属性。</span>
+              <span v-if="editingId">分类、名称和物料编码已锁定，仅可维护其他业务属性。</span>
             </div>
           </template>
         </div>
