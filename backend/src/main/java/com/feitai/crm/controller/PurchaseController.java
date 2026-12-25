@@ -46,7 +46,7 @@ public class PurchaseController {
 
     @PostMapping("/requisitions")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('purchase:edit')")
+    @PreAuthorize("hasAuthority('purchase:requisition')")
     public RequisitionView createRequisition(
             @Valid @RequestBody ErpDtos.RequisitionRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -71,7 +71,7 @@ public class PurchaseController {
 
     @PostMapping("/orders")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('purchase:edit')")
+    @PreAuthorize("hasAuthority('purchase:order')")
     public PurchaseOrderView createPurchaseOrder(
             @Valid @RequestBody ErpDtos.PurchaseOrderRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -89,7 +89,7 @@ public class PurchaseController {
 
     @PostMapping("/receipts")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('purchase:edit')")
+    @PreAuthorize("hasAuthority('purchase:receipt')")
     public PurchaseReceiptView createReceipt(
             @Valid @RequestBody ErpDtos.ReceiptRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -97,7 +97,7 @@ public class PurchaseController {
     }
 
     @PostMapping("/receipts/{id}/post")
-    @PreAuthorize("hasAuthority('purchase:edit')")
+    @PreAuthorize("hasAuthority('purchase:receipt-post')")
     public PurchaseReceiptView postReceipt(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {

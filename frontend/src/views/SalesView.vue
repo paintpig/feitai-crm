@@ -370,11 +370,19 @@ onMounted(load)
               @clear="searchCurrent"
             />
             <el-button @click="searchCurrent">查询</el-button>
-            <template v-if="can('sales:edit')">
-              <el-button @click="dialogActions('return')">新建退货</el-button>
-              <el-button @click="dialogActions('delivery')">新建出库</el-button>
-              <el-button type="primary" @click="dialogActions('order')">新建销售订单</el-button>
-            </template>
+            <el-button v-if="can('sales:return')" @click="dialogActions('return')">
+              新建退货
+            </el-button>
+            <el-button v-if="can('sales:delivery')" @click="dialogActions('delivery')">
+              新建出库
+            </el-button>
+            <el-button
+              v-if="can('sales:order')"
+              type="primary"
+              @click="dialogActions('order')"
+            >
+              新建销售订单
+            </el-button>
           </div>
         </div>
 
@@ -413,14 +421,23 @@ onMounted(load)
             </template>
           </el-table-column>
           <el-table-column
-            v-if="activeTab !== 'orders' && can('sales:edit')"
+            v-if="
+              activeTab !== 'orders' &&
+                ((activeTab === 'deliveries' && can('sales:delivery-post')) ||
+                  (activeTab === 'returns' && can('sales:return-post')))
+            "
             label="操作"
             width="125"
             fixed="right"
           >
             <template #default="{ row }">
               <el-button
-                v-if="row.status !== 'POSTED' && row.status !== 'CANCELLED'"
+                v-if="
+                  row.status !== 'POSTED' &&
+                    row.status !== 'CANCELLED' &&
+                    ((activeTab === 'deliveries' && can('sales:delivery-post')) ||
+                      (activeTab === 'returns' && can('sales:return-post')))
+                "
                 link
                 type="primary"
                 @click="postDocument(row, activeTab === 'deliveries' ? 'delivery' : 'return')"

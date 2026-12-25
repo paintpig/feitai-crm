@@ -13,9 +13,7 @@ import com.feitai.crm.mapper.EmployeeMapper;
 import com.feitai.crm.model.employee.EmployeeScopeRow;
 import com.feitai.crm.model.employee.EmployeeView;
 import com.feitai.crm.security.CurrentUser;
-import com.feitai.crm.security.PasswordPolicy;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -24,15 +22,12 @@ import org.springframework.util.StringUtils;
 public class EmployeeService {
 
     private final EmployeeMapper employeeMapper;
-    private final PasswordEncoder passwordEncoder;
     private final AuthorizationCacheService authorizationCache;
 
     public EmployeeService(
             EmployeeMapper employeeMapper,
-            PasswordEncoder passwordEncoder,
             AuthorizationCacheService authorizationCache) {
         this.employeeMapper = employeeMapper;
-        this.passwordEncoder = passwordEncoder;
         this.authorizationCache = authorizationCache;
     }
 
@@ -79,15 +74,6 @@ public class EmployeeService {
                 request.employmentStatus);
         Long employeeId = employeeMapper.findEmployeeIdByNumber(request.employeeNo.trim());
         createAssignment(employeeId, request);
-
-        if (StringUtils.hasText(request.username)) {
-            requireInitialPassword(request.initialPassword);
-            employeeMapper.insertUser(
-                    employeeId,
-                    request.username.trim(),
-                    passwordEncoder.encode(request.initialPassword),
-                    request.accountStatus == null ? 1 : request.accountStatus);
-        }
         authorizationCache.invalidateAllAfterCommit();
         return get(employeeId);
     }
@@ -126,21 +112,6 @@ public class EmployeeService {
         if (updated == 0) {
             createAssignment(employeeId, request);
         }
-
-        List<Long> userIds = employeeMapper.findUserIds(employeeId);
-        if (!userIds.isEmpty()) {
-            employeeMapper.updateUser(
-                    userIds.get(0),
-                    request.username,
-                    request.accountStatus);
-        } else if (StringUtils.hasText(request.username)) {
-            requireInitialPassword(request.initialPassword);
-            employeeMapper.insertUser(
-                    employeeId,
-                    request.username.trim(),
-                    passwordEncoder.encode(request.initialPassword),
-                    request.accountStatus == null ? 1 : request.accountStatus);
-        }
         authorizationCache.invalidateAllAfterCommit();
         return get(employeeId);
     }
@@ -156,11 +127,16 @@ public class EmployeeService {
         }
         requireWriteScope(currentUser, existingOrgId);
         requireTargetWithinCapability(employeeId, currentUser);
+        Integer accounts = employeeMapper.countActiveAccountByEmployee(employeeId);
+        if (accounts != null && accounts > 0) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "该员工存在启用中的登录账号，请先在账号管理中停用");
+        }
         if (employeeMapper.softDeleteEmployee(employeeId) == 0) {
             throw new ApiException(HttpStatus.NOT_FOUND, "员工不存在");
         }
         employeeMapper.softDeleteAssignments(employeeId);
-        employeeMapper.softDeleteUser(employeeId);
         authorizationCache.invalidateAllAfterCommit();
     }
 
@@ -223,15 +199,6 @@ public class EmployeeService {
                 request.orgId,
                 request.positionId,
                 request.managerEmployeeId);
-    }
-
-    private void requireInitialPassword(String password) {
-        if (!StringUtils.hasText(password) || !PasswordPolicy.hasValidLength(password)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "创建登录账号时初始密码长度必须为 12-72 位");
-        }
-        if (PasswordPolicy.isLegacyDefault(password)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "初始密码不能使用历史默认密码");
-        }
     }
 
     private void validateReferences(Long orgId, Long positionId, Long employeeId) {

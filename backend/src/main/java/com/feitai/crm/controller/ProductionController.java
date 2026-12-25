@@ -70,7 +70,7 @@ public class ProductionController {
 
     @PostMapping("/routes")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('production:edit')")
+    @PreAuthorize("hasAuthority('production:route')")
     public ProductionRouteView createRoute(
             @Valid @RequestBody ProductionDtos.RouteRequest request) {
         return productionService.createRoute(request);
@@ -93,7 +93,7 @@ public class ProductionController {
 
     @PostMapping("/work-orders")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('production:edit')")
+    @PreAuthorize("hasAuthority('production:work-order')")
     public WorkOrderDetail createWorkOrder(
             @Valid @RequestBody ProductionDtos.WorkOrderRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -101,13 +101,13 @@ public class ProductionController {
     }
 
     @PostMapping("/work-orders/{id}/release")
-    @PreAuthorize("hasAuthority('production:edit')")
+    @PreAuthorize("hasAuthority('production:release')")
     public WorkOrderDetail releaseWorkOrder(@PathVariable Long id) {
         return productionService.release(id);
     }
 
     @PostMapping("/work-orders/{id}/issue")
-    @PreAuthorize("hasAuthority('production:edit')")
+    @PreAuthorize("hasAuthority('production:issue')")
     public WorkOrderDetail issueWorkOrder(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -115,7 +115,7 @@ public class ProductionController {
     }
 
     @PostMapping("/work-orders/{id}/report")
-    @PreAuthorize("hasAuthority('production:edit')")
+    @PreAuthorize("hasAuthority('production:report')")
     public WorkOrderDetail reportWorkOrder(
             @PathVariable Long id,
             @Valid @RequestBody(required = false) ProductionDtos.ProductionActionRequest request,
@@ -127,7 +127,7 @@ public class ProductionController {
     }
 
     @PostMapping("/work-orders/{id}/finish")
-    @PreAuthorize("hasAuthority('production:edit')")
+    @PreAuthorize("hasAuthority('production:finish')")
     public WorkOrderDetail finishWorkOrder(
             @PathVariable Long id,
             @Valid @RequestBody(required = false) ProductionDtos.ProductionActionRequest request,

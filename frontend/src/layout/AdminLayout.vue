@@ -1,13 +1,14 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { auth, logout } from '../auth'
+import { auth, can, logout } from '../auth'
 
 const route = useRoute()
 const router = useRouter()
 
 const navItems = [
   { path: '/dashboard', label: '工作台', mark: '台', permission: 'dashboard:view' },
+  { path: '/profile', label: '个人中心', mark: '我', permission: 'profile:view' },
   { path: '/master-data', label: '基础资料', mark: '资', permission: 'master:view' },
   {
     key: 'inventory-management',
@@ -31,6 +32,7 @@ const navItems = [
       { path: '/employees', label: '员工档案', mark: '员', permission: 'employee:view' },
       { path: '/organizations', label: '组织架构', mark: '组', permission: 'organization:view' },
       { path: '/positions', label: '岗位管理', mark: '岗', permission: 'position:view' },
+      { path: '/accounts', label: '账号管理', mark: '号', permission: 'account:view' },
       { path: '/roles', label: '角色管理', mark: '角', permission: 'role:view' },
       { path: '/permissions', label: '权限资源', mark: '权', permission: 'permission:view' },
       { path: '/grants', label: '人员授权', mark: '授', permission: 'grant:view' },
@@ -62,6 +64,14 @@ function toggleGroup(key) {
 function signOut() {
   logout()
   router.replace('/login')
+}
+
+function openProfile() {
+  router.push('/profile')
+}
+
+function openChangePassword() {
+  router.push('/change-password')
 }
 
 async function revealActiveNavigation() {
@@ -161,6 +171,12 @@ onMounted(revealActiveNavigation)
           </button>
           <template #dropdown>
             <el-dropdown-menu>
+              <el-dropdown-item v-if="can('profile:view')" @click="openProfile">
+                个人中心
+              </el-dropdown-item>
+              <el-dropdown-item divided @click="openChangePassword">
+                修改密码
+              </el-dropdown-item>
               <el-dropdown-item @click="signOut">退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </template>

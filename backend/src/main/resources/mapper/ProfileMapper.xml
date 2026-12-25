@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.ProfileMapper">
+
+    <select id="findProfile" resultType="com.feitai.crm.model.profile.ProfileView">
+        SELECT u.id AS userId,
+               u.username,
+               COALESCE(e.full_name, u.username) AS fullName,
+               e.employee_no AS employeeNo,
+               e.gender,
+               e.birth_date AS birthDate,
+               e.mobile,
+               e.email,
+               e.hire_date AS hireDate,
+               e.employment_status AS employmentStatus,
+               o.org_name AS orgName,
+               p.position_name AS positionName
+        FROM sys_user u
+        LEFT JOIN hr_employee e ON e.id = u.employee_id AND e.deleted = 0
+        LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
+            AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
+        LEFT JOIN sys_org_unit o ON o.id = a.org_id AND o.deleted = 0
+        LEFT JOIN sys_position p ON p.id = a.position_id AND p.deleted = 0
+        WHERE u.id = #{userId} AND u.deleted = 0
+    </select>
+
+    <select id="listRoles" resultType="com.feitai.crm.model.profile.ProfileRoleView">
+        SELECT r.role_code AS roleCode,
+               r.role_name AS roleName,
+               o.org_name AS grantOrgName,
+               ur.data_scope_type AS dataScopeType,
+               CASE ur.data_scope_type
+                   WHEN 'ALL' THEN '全公司'
+                   WHEN 'ORG_TREE' THEN '所选组织及下级'
+                   WHEN 'ORG' THEN '所选组织'
+                   WHEN 'CUSTOM' THEN '自定义组织'
+                   WHEN 'SELF' THEN '仅本人'
+                   ELSE ur.data_scope_type
+               END AS dataScopeName,
+               ur.effective_from AS effectiveFrom,
+               ur.effective_to AS effectiveTo,
+               ur.status
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.id = ur.role_id
+            AND r.deleted = 0 AND r.status = 1
+        LEFT JOIN sys_org_unit o ON o.id = ur.grant_org_id AND o.deleted = 0
+        WHERE ur.user_id = #{userId}
+          AND ur.status = 1
+          AND ur.deleted = 0
+          AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
+          AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
+        ORDER BY r.id
+    </select>
+
+    <select id="listPermissions" resultType="com.feitai.crm.model.profile.ProfilePermissionView">
+        SELECT DISTINCT p.permission_code AS permissionCode,
+               p.permission_name AS permissionName,
+               p.permission_type AS permissionType
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.id = ur.role_id
+            AND r.deleted = 0 AND r.status = 1
+        JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0
+        JOIN sys_permission p ON p.id = rp.permission_id
+            AND p.deleted = 0 AND p.status = 1
+        WHERE ur.user_id = #{userId}
+          AND ur.status = 1
+          AND ur.deleted = 0
+          AND (ur.effective_from IS NULL OR ur.effective_from &lt;= NOW())
+          AND (ur.effective_to IS NULL OR ur.effective_to &gt;= NOW())
+        ORDER BY p.permission_type, p.permission_name
+    </select>
+</mapper>

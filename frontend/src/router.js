@@ -27,6 +27,12 @@ const routes = [
         meta: { title: '工作台', permission: 'dashboard:view' },
       },
       {
+        path: 'profile',
+        name: 'profile',
+        component: () => import('./views/ProfileView.vue'),
+        meta: { title: '个人中心', permission: 'profile:view' },
+      },
+      {
         path: 'employees',
         name: 'employees',
         component: () => import('./views/EmployeeView.vue'),
@@ -43,6 +49,12 @@ const routes = [
         name: 'positions',
         component: () => import('./views/PositionView.vue'),
         meta: { title: '岗位管理', permission: 'position:view' },
+      },
+      {
+        path: 'accounts',
+        name: 'accounts',
+        component: () => import('./views/AccountView.vue'),
+        meta: { title: '账号管理', permission: 'account:view' },
       },
       {
         path: 'roles',

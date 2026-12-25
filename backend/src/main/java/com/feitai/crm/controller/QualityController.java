@@ -66,7 +66,7 @@ public class QualityController {
 
     @PostMapping("/standards")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:standard')")
     public QualityStandardItem createStandard(
             @Valid @RequestBody QualityDtos.StandardItemRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -74,7 +74,7 @@ public class QualityController {
     }
 
     @PutMapping("/standards/{id}")
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:standard')")
     public QualityStandardItem updateStandard(
             @PathVariable Long id,
             @Valid @RequestBody QualityDtos.StandardItemRequest request,
@@ -112,7 +112,7 @@ public class QualityController {
 
     @PostMapping("/plans")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:plan')")
     public QualityPlan createPlan(
             @Valid @RequestBody QualityDtos.PlanSaveRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -120,7 +120,7 @@ public class QualityController {
     }
 
     @PutMapping("/plans/{id}")
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:plan')")
     public QualityPlan updatePlan(
             @PathVariable Long id,
             @Valid @RequestBody QualityDtos.PlanSaveRequest request,
@@ -130,7 +130,7 @@ public class QualityController {
 
     @PostMapping("/plans/{id}/versions")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:plan')")
     public QualityPlan createPlanVersion(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -138,7 +138,7 @@ public class QualityController {
     }
 
     @PostMapping("/plans/{id}/activate")
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:plan')")
     public QualityPlan activatePlan(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -146,7 +146,7 @@ public class QualityController {
     }
 
     @PostMapping("/plans/{id}/retire")
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:plan')")
     public QualityPlan retirePlan(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -163,7 +163,7 @@ public class QualityController {
 
     @PostMapping("/defects")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:standard')")
     public QualityDefectCode createDefect(
             @Valid @RequestBody QualityDtos.DefectCodeRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -171,7 +171,7 @@ public class QualityController {
     }
 
     @PutMapping("/defects/{id}")
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:standard')")
     public QualityDefectCode updateDefect(
             @PathVariable Long id,
             @Valid @RequestBody QualityDtos.DefectCodeRequest request,
@@ -199,7 +199,7 @@ public class QualityController {
 
     @PostMapping("/inspections/{stage}")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:inspection')")
     public QualityInspectionDetail createInspection(
             @PathVariable String stage,
             @Valid @RequestBody QualityDtos.InspectionCreateRequest request,
@@ -208,7 +208,7 @@ public class QualityController {
     }
 
     @PostMapping("/inspections/{stage}/{id}/judge/{itemId}")
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:inspection')")
     public QualityInspectionDetail judge(
             @PathVariable String stage,
             @PathVariable Long id,
@@ -219,7 +219,7 @@ public class QualityController {
     }
 
     @PostMapping("/inspections/{stage}/{id}/items/{itemId}/samples")
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:inspection')")
     public QualityInspectionDetail saveSample(
             @PathVariable String stage,
             @PathVariable Long id,
@@ -230,7 +230,7 @@ public class QualityController {
     }
 
     @PostMapping("/inspections/{stage}/{id}/conclude")
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:inspection')")
     public QualityInspectionDetail conclude(
             @PathVariable String stage,
             @PathVariable Long id,
@@ -260,7 +260,7 @@ public class QualityController {
     }
 
     @PutMapping("/defect-records/{id}")
-    @PreAuthorize("hasAuthority('quality:edit')")
+    @PreAuthorize("hasAuthority('quality:defect')")
     public QualityDefectRecord updateDefectRecord(
             @PathVariable Long id,
             @Valid @RequestBody QualityDtos.DefectDispositionRequest request,

@@ -1,5 +1,6 @@
 export const authorizedRoutes = [
   { path: '/dashboard', permission: 'dashboard:view' },
+  { path: '/profile', permission: 'profile:view' },
   { path: '/master-data', permission: 'master:view' },
   { path: '/inventory', permission: 'inventory:view' },
   { path: '/warehouse', permission: 'warehouse:view' },
@@ -11,6 +12,7 @@ export const authorizedRoutes = [
   { path: '/employees', permission: 'employee:view' },
   { path: '/organizations', permission: 'organization:view' },
   { path: '/positions', permission: 'position:view' },
+  { path: '/accounts', permission: 'account:view' },
   { path: '/roles', permission: 'role:view' },
   { path: '/permissions', permission: 'permission:view' },
   { path: '/grants', permission: 'grant:view' },

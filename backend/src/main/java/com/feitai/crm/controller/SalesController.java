@@ -54,7 +54,7 @@ public class SalesController {
 
     @PostMapping("/orders")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('sales:edit')")
+    @PreAuthorize("hasAuthority('sales:order')")
     public SalesOrderView createSalesOrder(
             @Valid @RequestBody ErpDtos.SalesOrderRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -79,7 +79,7 @@ public class SalesController {
 
     @PostMapping("/deliveries")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('sales:edit')")
+    @PreAuthorize("hasAuthority('sales:delivery')")
     public SalesDeliveryView createDelivery(
             @Valid @RequestBody ErpDtos.DeliveryRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -87,7 +87,7 @@ public class SalesController {
     }
 
     @PostMapping("/deliveries/{id}/post")
-    @PreAuthorize("hasAuthority('sales:edit')")
+    @PreAuthorize("hasAuthority('sales:delivery-post')")
     public SalesDeliveryView postDelivery(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -105,7 +105,7 @@ public class SalesController {
 
     @PostMapping("/returns")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('sales:edit')")
+    @PreAuthorize("hasAuthority('sales:return')")
     public SalesReturnView createSalesReturn(
             @Valid @RequestBody ErpDtos.SalesReturnRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -113,7 +113,7 @@ public class SalesController {
     }
 
     @PostMapping("/returns/{id}/post")
-    @PreAuthorize("hasAuthority('sales:edit')")
+    @PreAuthorize("hasAuthority('sales:return-post')")
     public SalesReturnView postSalesReturn(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {

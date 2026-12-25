@@ -24,7 +24,4 @@ public class EmployeeView {
     private String orgName;
     private Long positionId;
     private String positionName;
-    private Long userId;
-    private String username;
-    private Integer accountStatus;
 }

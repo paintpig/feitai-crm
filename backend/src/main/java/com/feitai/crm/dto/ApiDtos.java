@@ -88,13 +88,35 @@ public final class ApiDtos {
         public Long orgId;
         public Long positionId;
         public Long managerEmployeeId;
-        public Integer accountStatus = 1;
+    }
 
+    public static class AccountCreateRequest {
+        @NotNull(message = "不能为空")
+        public Long employeeId;
+
+        @NotBlank(message = "不能为空")
         @Size(max = 64)
+        @Pattern(
+                regexp = "^[a-zA-Z][a-zA-Z0-9_.-]{2,63}$",
+                message = "需以字母开头且至少 3 位")
         public String username;
 
-        @Size(max = 72, message = "长度不能超过 72 位")
+        @NotBlank(message = "不能为空")
+        @Size(min = 12, max = 72, message = "长度必须为 12-72 位")
         public String initialPassword;
+
+        public Integer status = 1;
+    }
+
+    public static class AccountUpdateRequest {
+        @NotBlank(message = "不能为空")
+        @Size(max = 64)
+        @Pattern(
+                regexp = "^[a-zA-Z][a-zA-Z0-9_.-]{2,63}$",
+                message = "需以字母开头且至少 3 位")
+        public String username;
+
+        public Integer status = 1;
     }
 
     public static class RoleRequest {

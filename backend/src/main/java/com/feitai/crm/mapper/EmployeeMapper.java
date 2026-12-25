@@ -37,12 +37,6 @@ public interface EmployeeMapper {
 
     Long findEmployeeIdByNumber(@Param("employeeNo") String employeeNo);
 
-    int insertUser(
-            @Param("employeeId") Long employeeId,
-            @Param("username") String username,
-            @Param("passwordHash") String passwordHash,
-            @Param("accountStatus") Integer accountStatus);
-
     int updateEmployee(
             @Param("employeeId") Long employeeId,
             @Param("employeeNo") String employeeNo,
@@ -60,18 +54,11 @@ public interface EmployeeMapper {
             @Param("positionId") Long positionId,
             @Param("managerEmployeeId") Long managerEmployeeId);
 
-    List<Long> findUserIds(@Param("employeeId") Long employeeId);
-
-    int updateUser(
-            @Param("userId") Long userId,
-            @Param("username") String username,
-            @Param("accountStatus") Integer accountStatus);
-
     int softDeleteEmployee(@Param("employeeId") Long employeeId);
 
     int softDeleteAssignments(@Param("employeeId") Long employeeId);
 
-    int softDeleteUser(@Param("employeeId") Long employeeId);
+    Integer countActiveAccountByEmployee(@Param("employeeId") Long employeeId);
 
     EmployeeView findEmployee(@Param("employeeId") Long employeeId);
 

@@ -132,7 +132,10 @@ const availablePlans = computed(() =>
       && Number(plan.current) === 1,
   ),
 )
-const canEdit = computed(() => can('quality:edit'))
+const canInspection = computed(() => can('quality:inspection'))
+const canStandard = computed(() => can('quality:standard'))
+const canPlan = computed(() => can('quality:plan'))
+const canDefect = computed(() => can('quality:defect'))
 const canApprove = computed(() => can('quality:approve'))
 
 function pageState() {
@@ -867,7 +870,7 @@ onMounted(loadAll)
                 <small>待处理</small>
               </div>
               <el-button
-                v-if="canEdit"
+                v-if="canInspection"
                 plain
                 type="primary"
                 size="small"
@@ -938,7 +941,7 @@ onMounted(loadAll)
               <h3>检验单据</h3>
               <span>统一管理来料、制程、成品和出货检验</span>
             </div>
-            <el-button v-if="canEdit" type="primary" @click="openCreate('IQC')">
+            <el-button v-if="canInspection" type="primary" @click="openCreate('IQC')">
               发起检验
             </el-button>
           </div>
@@ -1110,7 +1113,7 @@ onMounted(loadAll)
             </el-table-column>
             <el-table-column label="操作" width="95" fixed="right">
               <template #default="{ row }">
-                <el-button v-if="canEdit" link type="primary" @click="openLedger(row)">
+                <el-button v-if="canDefect" link type="primary" @click="openLedger(row)">
                   处理
                 </el-button>
                 <span v-else>{{ row.handlerCode || '—' }}</span>
@@ -1126,7 +1129,7 @@ onMounted(loadAll)
         </el-tab-pane>
 
         <el-tab-pane label="检验方案" name="plans">
-          <QualityPlanManager :can-edit="canEdit" @changed="loadDictionaries" />
+          <QualityPlanManager :can-edit="canPlan" @changed="loadDictionaries" />
         </el-tab-pane>
 
         <el-tab-pane label="检验标准" name="standards">
@@ -1135,7 +1138,7 @@ onMounted(loadAll)
               <h3>检验项目标准</h3>
               <span>发起检验时按环节与工序自动复制到检验单，保证检验口径一致</span>
             </div>
-            <el-button v-if="canEdit" type="primary" @click="openStandard()">
+            <el-button v-if="canStandard" type="primary" @click="openStandard()">
               新增检验标准
             </el-button>
           </div>
@@ -1164,7 +1167,7 @@ onMounted(loadAll)
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="canEdit" label="操作" width="80" fixed="right">
+            <el-table-column v-if="canStandard" label="操作" width="80" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openStandard(row)">编辑</el-button>
               </template>
@@ -1178,7 +1181,7 @@ onMounted(loadAll)
               <h3>不良缺陷代码</h3>
               <span>NG 判定必须选择缺陷代码，用于不良台账、责任分析和 Pareto 统计</span>
             </div>
-            <el-button v-if="canEdit" type="primary" @click="openDefectCode()">
+            <el-button v-if="canStandard" type="primary" @click="openDefectCode()">
               新增缺陷代码
             </el-button>
           </div>
@@ -1199,7 +1202,7 @@ onMounted(loadAll)
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="canEdit" label="操作" width="80" fixed="right">
+            <el-table-column v-if="canStandard" label="操作" width="80" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openDefectCode(row)">编辑</el-button>
               </template>
@@ -1444,7 +1447,7 @@ onMounted(loadAll)
           </span>
           <div>
             <el-button
-              v-if="canEdit && ['待检', '检验中'].includes(detail.status)"
+              v-if="canInspection && ['待检', '检验中'].includes(detail.status)"
               type="primary"
               plain
               :disabled="Number(detail.judgedCount || 0) < Number(detail.itemCount || 0)"
@@ -1513,7 +1516,7 @@ onMounted(loadAll)
               <span v-else>—</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="canEdit" label="操作" width="125" fixed="right">
+          <el-table-column v-if="canInspection" label="操作" width="125" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="!['已判定', '已审核', '已关闭'].includes(detail.status)"

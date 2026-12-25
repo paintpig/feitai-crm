@@ -1189,42 +1189,42 @@ onMounted(loadAll)
             </router-link>
             <el-button @click="load">刷新</el-button>
             <el-button
-              v-if="can('warehouse:edit') && activeTab === 'other-io'"
+              v-if="can('warehouse:other-io') && activeTab === 'other-io'"
               type="primary"
               @click="openOtherCreate"
             >
               新建其他出入库
             </el-button>
             <el-button
-              v-if="can('warehouse:edit') && activeTab === 'transfers'"
+              v-if="can('warehouse:transfer') && activeTab === 'transfers'"
               type="primary"
               @click="openTransferCreate"
             >
               新建调拨单
             </el-button>
             <el-button
-              v-if="can('warehouse:edit') && activeTab === 'checks'"
+              v-if="can('warehouse:check') && activeTab === 'checks'"
               type="primary"
               @click="openCheckCreate"
             >
               新建盘点单
             </el-button>
             <el-button
-              v-if="can('warehouse:edit') && activeTab === 'freezes'"
+              v-if="can('warehouse:freeze') && activeTab === 'freezes'"
               type="primary"
               @click="openFreezeCreate"
             >
               新建冻结
             </el-button>
             <el-button
-              v-if="can('warehouse:edit') && activeTab === 'adjustments'"
+              v-if="can('warehouse:adjustment') && activeTab === 'adjustments'"
               type="primary"
               @click="openAdjustCreate"
             >
               新建库存调整
             </el-button>
             <el-button
-              v-if="can('warehouse:edit') && activeTab === 'locations'"
+              v-if="can('warehouse:location') && activeTab === 'locations'"
               type="primary"
               @click="openLocationCreate"
             >
@@ -1269,7 +1269,9 @@ onMounted(loadAll)
             </el-table-column>
             <el-table-column prop="remark" label="备注" min-width="150" show-overflow-tooltip />
             <el-table-column
-              v-if="can('warehouse:edit')"
+              v-if="
+                can('warehouse:other-io') || can('warehouse:other-io-post')
+              "
               label="操作"
               width="150"
               fixed="right"
@@ -1277,7 +1279,9 @@ onMounted(loadAll)
               <template #default="{ row }">
                 <div class="erp-action-stack">
                   <el-button
-                    v-if="row.status === 'DRAFT'"
+                    v-if="
+                      row.status === 'DRAFT' && can('warehouse:other-io-post')
+                    "
                     link
                     type="primary"
                     @click="postOtherIo(row)"
@@ -1285,7 +1289,7 @@ onMounted(loadAll)
                     审核记账
                   </el-button>
                   <el-button
-                    v-if="row.status === 'DRAFT'"
+                    v-if="row.status === 'DRAFT' && can('warehouse:other-io')"
                     link
                     type="danger"
                     @click="cancelOtherIo(row)"
@@ -1334,7 +1338,7 @@ onMounted(loadAll)
             </el-table-column>
             <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip />
             <el-table-column
-              v-if="can('warehouse:edit')"
+              v-if="can('warehouse:transfer-post')"
               label="操作"
               width="170"
               fixed="right"
@@ -1414,18 +1418,23 @@ onMounted(loadAll)
               </template>
             </el-table-column>
             <el-table-column
-              v-if="can('warehouse:edit')"
+              v-if="can('warehouse:check') || can('warehouse:check-post')"
               label="操作"
               width="205"
               fixed="right"
             >
               <template #default="{ row }">
                 <div class="erp-action-stack">
-                  <el-button link @click="openCheckInput(row)">
-                    {{ row.status === 'DRAFT' ? '录入实盘' : '查看明细' }}
-                  </el-button>
                   <el-button
-                    v-if="row.status === 'SUBMITTED'"
+                    v-if="row.status === 'DRAFT' && can('warehouse:check')"
+                    link
+                    @click="openCheckInput(row)"
+                  >
+                    录入实盘
+                  </el-button>
+                  <el-button v-else link @click="openCheckInput(row)">查看明细</el-button>
+                  <el-button
+                    v-if="row.status === 'SUBMITTED' && can('warehouse:check-post')"
                     link
                     type="primary"
                     @click="postCheck(row)"
@@ -1433,7 +1442,10 @@ onMounted(loadAll)
                     审核记账
                   </el-button>
                   <el-button
-                    v-if="['DRAFT', 'SUBMITTED'].includes(row.status)"
+                    v-if="
+                      ['DRAFT', 'SUBMITTED'].includes(row.status) &&
+                        can('warehouse:check')
+                    "
                     link
                     type="danger"
                     @click="cancelCheck(row)"
@@ -1494,7 +1506,7 @@ onMounted(loadAll)
               </template>
             </el-table-column>
             <el-table-column
-              v-if="can('warehouse:edit') || can('quality:approve')"
+              v-if="can('warehouse:freeze') || can('quality:approve')"
               label="操作"
               width="125"
               fixed="right"
@@ -1515,7 +1527,7 @@ onMounted(loadAll)
                 </el-button>
                 <el-button
                   v-else-if="
-                    can('warehouse:edit')
+                    can('warehouse:freeze')
                       && row.status === 'ACTIVE'
                       && Number(row.quantity) > 0
                       && !row.freezeType?.startsWith('QC_')
@@ -1566,7 +1578,9 @@ onMounted(loadAll)
             </el-table-column>
             <el-table-column prop="remark" label="备注" min-width="170" show-overflow-tooltip />
             <el-table-column
-              v-if="can('warehouse:edit')"
+              v-if="
+                can('warehouse:adjustment') || can('warehouse:adjustment-post')
+              "
               label="操作"
               width="150"
               fixed="right"
@@ -1574,7 +1588,9 @@ onMounted(loadAll)
               <template #default="{ row }">
                 <div class="erp-action-stack">
                   <el-button
-                    v-if="row.status === 'DRAFT'"
+                    v-if="
+                      row.status === 'DRAFT' && can('warehouse:adjustment-post')
+                    "
                     link
                     type="primary"
                     @click="postAdjustment(row)"
@@ -1582,7 +1598,7 @@ onMounted(loadAll)
                     确认记账
                   </el-button>
                   <el-button
-                    v-if="row.status === 'DRAFT'"
+                    v-if="row.status === 'DRAFT' && can('warehouse:adjustment')"
                     link
                     type="danger"
                     @click="cancelAdjustment(row)"
@@ -1663,7 +1679,7 @@ onMounted(loadAll)
               </template>
             </el-table-column>
             <el-table-column
-              v-if="can('warehouse:edit')"
+              v-if="can('warehouse:location')"
               label="操作"
               width="90"
               fixed="right"
@@ -2128,7 +2144,7 @@ onMounted(loadAll)
     </el-table>
     <template #footer>
       <el-button @click="checkInputVisible = false">关闭</el-button>
-      <template v-if="checkDetail?.status === 'DRAFT' && can('warehouse:edit')">
+      <template v-if="checkDetail?.status === 'DRAFT' && can('warehouse:check')">
         <el-button :loading="saving" @click="saveCheckInput(false)">仅保存</el-button>
         <el-button type="primary" :loading="saving" @click="saveCheckInput(true)">
           提交审核

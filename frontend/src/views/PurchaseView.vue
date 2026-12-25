@@ -340,11 +340,22 @@ onMounted(load)
               @clear="searchCurrent"
             />
             <el-button @click="searchCurrent">查询</el-button>
-            <template v-if="can('purchase:edit')">
-              <el-button @click="openCreate('requisition')">新建申请</el-button>
-              <el-button @click="openCreate('receipt')">到货入库</el-button>
-              <el-button type="primary" @click="openCreate('order')">新建采购订单</el-button>
-            </template>
+            <el-button
+              v-if="can('purchase:requisition')"
+              @click="openCreate('requisition')"
+            >
+              新建申请
+            </el-button>
+            <el-button v-if="can('purchase:receipt')" @click="openCreate('receipt')">
+              到货入库
+            </el-button>
+            <el-button
+              v-if="can('purchase:order')"
+              type="primary"
+              @click="openCreate('order')"
+            >
+              新建采购订单
+            </el-button>
           </div>
         </div>
 
@@ -380,7 +391,12 @@ onMounted(load)
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column v-if="activeTab === 'receipts' && can('purchase:edit')" label="操作" width="125" fixed="right">
+          <el-table-column
+            v-if="activeTab === 'receipts' && can('purchase:receipt-post')"
+            label="操作"
+            width="125"
+            fixed="right"
+          >
             <template #default="{ row }">
               <el-button
                 v-if="row.status !== 'POSTED' && row.status !== 'CANCELLED'"

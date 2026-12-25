@@ -71,14 +71,14 @@ public class WarehouseController {
 
     @PostMapping("/locations")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:location')")
     public WarehouseLocation createLocation(
             @Valid @RequestBody ErpDtos.WarehouseLocationRequest request) {
         return warehouseService.createLocation(request);
     }
 
     @PutMapping("/locations/{id}")
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:location')")
     public WarehouseLocation updateLocation(
             @PathVariable Long id,
             @Valid @RequestBody ErpDtos.WarehouseLocationRequest request) {
@@ -96,7 +96,7 @@ public class WarehouseController {
 
     @PostMapping("/freezes")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:freeze')")
     public WarehouseFreeze freeze(
             @Valid @RequestBody ErpDtos.WarehouseFreezeRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -104,7 +104,7 @@ public class WarehouseController {
     }
 
     @PostMapping("/freezes/{id}/unfreeze")
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:freeze')")
     public WarehouseFreeze unfreeze(
             @PathVariable Long id,
             @Valid @RequestBody ErpDtos.WarehouseUnfreezeRequest request,
@@ -132,7 +132,7 @@ public class WarehouseController {
 
     @PostMapping("/transfers")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:transfer')")
     public WarehouseTransfer createTransfer(
             @Valid @RequestBody ErpDtos.WarehouseTransferRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -140,7 +140,7 @@ public class WarehouseController {
     }
 
     @PostMapping("/transfers/{id}/post")
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:transfer-post')")
     public WarehouseTransfer postTransfer(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -148,7 +148,7 @@ public class WarehouseController {
     }
 
     @PostMapping("/transfers/{id}/reverse")
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:transfer-post')")
     public WarehouseTransfer reverseTransfer(
             @PathVariable Long id,
             @RequestBody(required = false) ErpDtos.WarehouseTransferReverseRequest request,
@@ -176,7 +176,7 @@ public class WarehouseController {
 
     @PostMapping("/checks")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:check')")
     public WarehouseCheckDetail createCheck(
             @Valid @RequestBody ErpDtos.WarehouseCheckRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -184,7 +184,7 @@ public class WarehouseController {
     }
 
     @PutMapping("/checks/{id}")
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:check')")
     public WarehouseCheckDetail saveCheck(
             @PathVariable Long id,
             @Valid @RequestBody ErpDtos.WarehouseCheckSaveRequest request,
@@ -193,7 +193,7 @@ public class WarehouseController {
     }
 
     @PostMapping("/checks/{id}/post")
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:check-post')")
     public WarehouseCheckDetail postCheck(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -202,7 +202,7 @@ public class WarehouseController {
 
     @PostMapping("/checks/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:check')")
     public void cancelCheck(@PathVariable Long id) {
         warehouseService.cancelCheck(id);
     }
@@ -218,7 +218,7 @@ public class WarehouseController {
 
     @PostMapping("/other-io")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:other-io')")
     public WarehouseOtherIo createOtherIo(
             @Valid @RequestBody ErpDtos.WarehouseOtherIoRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -226,7 +226,7 @@ public class WarehouseController {
     }
 
     @PostMapping("/other-io/{id}/post")
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:other-io-post')")
     public WarehouseOtherIo postOtherIo(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -235,7 +235,7 @@ public class WarehouseController {
 
     @PostMapping("/other-io/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:other-io')")
     public void cancelOtherIo(@PathVariable Long id) {
         warehouseService.cancelOtherIo(id);
     }
@@ -251,7 +251,7 @@ public class WarehouseController {
 
     @PostMapping("/adjustments")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:adjustment')")
     public WarehouseAdjustment createAdjustment(
             @Valid @RequestBody ErpDtos.WarehouseAdjustRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -259,7 +259,7 @@ public class WarehouseController {
     }
 
     @PostMapping("/adjustments/{id}/post")
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:adjustment-post')")
     public WarehouseAdjustment postAdjustment(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -268,7 +268,7 @@ public class WarehouseController {
 
     @PostMapping("/adjustments/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('warehouse:edit')")
+    @PreAuthorize("hasAuthority('warehouse:adjustment')")
     public void cancelAdjustment(@PathVariable Long id) {
         warehouseService.cancelAdjustment(id);
     }

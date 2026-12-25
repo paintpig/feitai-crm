@@ -1,6 +1,8 @@
 package com.feitai.crm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -17,6 +19,8 @@ import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.feitai.crm.service.AuthorizationCacheService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +53,9 @@ class SecurityBaselineTests {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private AuthorizationCacheService authorizationCache;
 
     @Value("${app.bootstrap.admin-password}")
     private String bootstrapAdminPassword;
@@ -257,7 +264,7 @@ class SecurityBaselineTests {
                 adminOrgId,
                 "ORG");
         JsonNode employees = getJson("/api/employees", adminToken);
-        JsonNode bootstrapAdmin = findNodeByField(employees, "username", "admin");
+        JsonNode bootstrapAdmin = findNodeByField(employees, "employeeNo", "ADMIN001");
         JsonNode outsideEmployee = createEmployee(
                 adminToken, productionOrgId, "P" + unique(), false);
         JsonNode insideEmployee = createEmployee(
@@ -301,7 +308,6 @@ class SecurityBaselineTests {
                 insideEmployee.path("employeeNo").asText(),
                 "范围内修改-" + unique(),
                 adminOrgId);
-        allowedUpdate.put("initialPassword", "");
         mockMvc.perform(put("/api/employees/" + insideEmployee.get("id").asLong())
                         .header("Authorization", bearer(operator.token))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -314,17 +320,237 @@ class SecurityBaselineTests {
         String adminToken = loginAdmin();
         JsonNode organizations = getJson("/api/org-units", adminToken);
         long adminOrgId = findIdByField(organizations, "orgCode", "ADMIN");
-        Map<String, Object> body = employeeBody(
-                "H" + unique(), "历史密码测试-" + unique(), adminOrgId);
-        body.put("username", "legacy_" + unique());
-        body.put("initialPassword", legacyDefaultPassword());
-        body.put("accountStatus", 1);
+        JsonNode employee = createEmployee(
+                adminToken, adminOrgId, "H" + unique(), false);
+        Map<String, Object> accountBody = map(
+                "employeeId", employee.get("id").asLong(),
+                "username", "legacy_" + unique(),
+                "initialPassword", legacyDefaultPassword(),
+                "status", 1);
 
-        mockMvc.perform(post("/api/employees")
+        mockMvc.perform(post("/api/accounts")
                         .header("Authorization", bearer(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsBytes(body)))
+                        .content(objectMapper.writeValueAsBytes(accountBody)))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void builtInRolesProvideUsableDefaults() {
+        List<String> hrPermissions = rolePermissions("HR_ADMIN");
+        assertTrue(hrPermissions.contains("employee:edit"));
+        assertTrue(hrPermissions.contains("organization:edit"));
+        assertFalse(hrPermissions.contains("account:edit"));
+
+        List<String> managerPermissions = rolePermissions("DEPT_MANAGER");
+        assertTrue(managerPermissions.contains("employee:view"));
+        assertTrue(managerPermissions.contains("employee:edit"));
+        assertFalse(managerPermissions.contains("organization:edit"));
+
+        List<String> employeePermissions = rolePermissions("EMPLOYEE");
+        assertTrue(employeePermissions.contains("profile:view"));
+        assertFalse(employeePermissions.contains("employee:view"));
+
+        List<String> superAdminPermissions = rolePermissions("SUPER_ADMIN");
+        assertTrue(superAdminPermissions.contains("profile:view"));
+        assertTrue(superAdminPermissions.contains("account:edit"));
+        assertTrue(superAdminPermissions.contains("purchase:receipt-post"));
+        assertTrue(superAdminPermissions.contains("quality:inspection"));
+
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sys_permission WHERE permission_code IN " +
+                        "('purchase:edit','sales:edit','production:edit'," +
+                        "'warehouse:edit','equipment:edit','quality:edit') " +
+                        "AND deleted = 0",
+                Integer.class));
+    }
+
+    @Test
+    void employeeDirectoryIsSeparateFromLoginAccounts() throws Exception {
+        String adminToken = loginAdmin();
+        JsonNode organizations = getJson("/api/org-units", adminToken);
+        long adminOrgId = findIdByField(organizations, "orgCode", "ADMIN");
+        JsonNode employee = createEmployee(
+                adminToken, adminOrgId, "S" + unique(), false);
+        String employeeNo = employee.path("employeeNo").asText();
+
+        mockMvc.perform(get("/api/employees")
+                        .header("Authorization", bearer(adminToken))
+                        .param("keyword", employeeNo))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].employeeNo").value(employeeNo))
+                .andExpect(jsonPath("$.items[0].username").doesNotExist());
+
+        String username = "account_" + unique();
+        Map<String, Object> accountBody = map(
+                "employeeId", employee.get("id").asLong(),
+                "username", username,
+                "initialPassword", "TempUser@2026!",
+                "status", 1);
+        JsonNode account = read(mockMvc.perform(post("/api/accounts")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(accountBody)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.username").value(username))
+                .andReturn());
+
+        mockMvc.perform(post("/api/accounts")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(accountBody)))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(delete("/api/employees/" + employee.get("id").asLong())
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("该员工存在启用中的登录账号，请先在账号管理中停用"));
+
+        mockMvc.perform(put("/api/accounts/" + account.get("id").asLong())
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "username", username,
+                                "status", 0))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(0));
+
+        mockMvc.perform(delete("/api/employees/" + employee.get("id").asLong())
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void employeeRoleProvidesSelfProfileButNoBusinessOrDirectoryAccess() throws Exception {
+        String adminToken = loginAdmin();
+        JsonNode organizations = getJson("/api/org-units", adminToken);
+        long adminOrgId = findIdByField(organizations, "orgCode", "ADMIN");
+        JsonNode employee = createEmployee(
+                adminToken, adminOrgId, "E" + unique(), true);
+        long employeeRoleId = jdbc.queryForObject(
+                "SELECT id FROM sys_role WHERE role_code = 'EMPLOYEE'",
+                Long.class);
+        Map<String, Object> grant = map(
+                "roleId", employeeRoleId,
+                "grantOrgId", adminOrgId,
+                "dataScopeType", "SELF",
+                "customOrgIds", new ArrayList<>(),
+                "status", 1);
+        mockMvc.perform(put("/api/grants/users/" + employee.get("userId").asLong())
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "grants", Arrays.asList(grant)))))
+                .andExpect(status().isNoContent());
+
+        String token = loginAndChangePassword(
+                employee.path("username").asText(),
+                "TempUser@2026!",
+                "SecureUser@2026!");
+        mockMvc.perform(get("/api/me/profile")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles[0].roleCode").value("EMPLOYEE"))
+                .andExpect(jsonPath("$.permissions[?(@.permissionCode == 'profile:view')]").exists());
+        mockMvc.perform(get("/api/employees")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/dashboard/summary")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void forceLogoutAndPasswordResetRevokeAccess() throws Exception {
+        String adminToken = loginAdmin();
+        JsonNode organizations = getJson("/api/org-units", adminToken);
+        long adminOrgId = findIdByField(organizations, "orgCode", "ADMIN");
+        JsonNode employee = createEmployee(
+                adminToken, adminOrgId, "R" + unique(), true);
+        String username = employee.path("username").asText();
+        long accountId = employee.get("userId").asLong();
+        String token = loginAndChangePassword(
+                username, "TempUser@2026!", "SecureUser@2026!");
+
+        mockMvc.perform(post("/api/accounts/" + accountId + "/force-logout")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isNoContent());
+        authorizationCache.invalidateAll();
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isUnauthorized());
+
+        JsonNode reset = read(mockMvc.perform(post(
+                                "/api/accounts/" + accountId + "/reset-password")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn());
+        String temporaryPassword = reset.path("temporaryPassword").asText();
+        assertTrue(temporaryPassword.length() >= 12);
+        authorizationCache.invalidateAll();
+        loginExpectingStatus(username, "SecureUser@2026!", 401);
+
+        JsonNode loginResult = read(mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "username", username,
+                                "password", temporaryPassword))))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertTrue(loginResult.get("user").path("mustChangePassword").asBoolean());
+        mockMvc.perform(get("/api/me/profile")
+                        .header("Authorization", bearer(loginResult.get("token").asText())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+    }
+
+    @Test
+    void purchaseReceiptCreationDoesNotGrantPostingPermission() throws Exception {
+        String adminToken = loginAdmin();
+        JsonNode master = getJson("/api/erp/master", adminToken);
+        long materialId = findIdByField(
+                master.get("materials"), "materialCode", "1132.0HX100LH06065");
+        long supplierId = findIdByField(
+                master.get("suppliers"), "supplierCode", "SUP-FT-001");
+        long warehouseId = findIdByField(
+                master.get("warehouses"), "warehouseCode", "WH-FT-001");
+
+        JsonNode order = read(mockMvc.perform(post("/api/erp/purchase/orders")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "supplierId", supplierId,
+                                "orderDate", "2026-12-19",
+                                "expectedDate", "2026-12-20",
+                                "items", Arrays.asList(map(
+                                        "materialId", materialId,
+                                        "quantity", 1,
+                                        "unitPrice", 1))))))
+                .andExpect(status().isCreated())
+                .andReturn());
+
+        JsonNode organizations = getJson("/api/org-units", adminToken);
+        long adminOrgId = findIdByField(organizations, "orgCode", "ADMIN");
+        Operator receiver = provisionOperator(
+                adminToken,
+                Arrays.asList("purchase:view", "purchase:receipt"),
+                adminOrgId,
+                "ALL");
+
+        JsonNode receipt = read(mockMvc.perform(post("/api/erp/purchase/receipts")
+                        .header("Authorization", bearer(receiver.token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(map(
+                                "orderId", order.get("id").asLong(),
+                                "warehouseId", warehouseId,
+                                "receiptDate", "2026-12-19",
+                                "remark", "权限拆分测试"))))
+                .andExpect(status().isCreated())
+                .andReturn());
+
+        mockMvc.perform(post("/api/erp/purchase/receipts/" + receipt.get("id").asLong() + "/post")
+                        .header("Authorization", bearer(receiver.token)))
+                .andExpect(status().isForbidden());
     }
 
     private Operator provisionOperator(
@@ -389,17 +615,29 @@ class SecurityBaselineTests {
         String employeeNo = prefix + unique();
         Map<String, Object> body = employeeBody(
                 employeeNo, "安全测试员工-" + employeeNo, orgId);
-        if (withAccount) {
-            body.put("username", "user_" + employeeNo.toLowerCase());
-            body.put("initialPassword", "TempUser@2026!");
-            body.put("accountStatus", 1);
-        }
-        return read(mockMvc.perform(post("/api/employees")
+        ObjectNode employee = (ObjectNode) read(mockMvc.perform(post("/api/employees")
                         .header("Authorization", bearer(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsBytes(body)))
                 .andExpect(status().isCreated())
                 .andReturn());
+        if (withAccount) {
+            String username = "user_" + employeeNo.toLowerCase();
+            Map<String, Object> accountBody = map(
+                    "employeeId", employee.get("id").asLong(),
+                    "username", username,
+                    "initialPassword", "TempUser@2026!",
+                    "status", 1);
+            JsonNode account = read(mockMvc.perform(post("/api/accounts")
+                            .header("Authorization", bearer(adminToken))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(accountBody)))
+                    .andExpect(status().isCreated())
+                    .andReturn());
+            employee.put("userId", account.get("id").asLong());
+            employee.put("username", username);
+        }
+        return employee;
     }
 
     private Map<String, Object> employeeBody(
@@ -412,8 +650,7 @@ class SecurityBaselineTests {
                 "gender", "U",
                 "hireDate", "2026-12-19",
                 "employmentStatus", "ACTIVE",
-                "orgId", orgId,
-                "accountStatus", 1);
+                "orgId", orgId);
     }
 
     private long findPermissionId(String token, String permissionCode) throws Exception {
@@ -494,6 +731,18 @@ class SecurityBaselineTests {
 
     private String unique() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    }
+
+    private List<String> rolePermissions(String roleCode) {
+        return jdbc.queryForList(
+                "SELECT p.permission_code " +
+                        "FROM sys_role r " +
+                        "JOIN sys_role_permission rp ON rp.role_id = r.id AND rp.deleted = 0 " +
+                        "JOIN sys_permission p ON p.id = rp.permission_id " +
+                        "AND p.deleted = 0 AND p.status = 1 " +
+                        "WHERE r.role_code = ? AND r.deleted = 0",
+                String.class,
+                roleCode);
     }
 
     private String legacyDefaultPassword() {

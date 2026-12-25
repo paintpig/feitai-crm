@@ -55,14 +55,14 @@ public class EquipmentController {
 
     @PostMapping("/devices")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:device')")
     public EquipmentDevice createDevice(
             @Valid @RequestBody EquipmentDtos.DeviceRequest request) {
         return equipmentService.createDevice(request);
     }
 
     @PutMapping("/devices/{id}")
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:device')")
     public EquipmentDevice updateDevice(
             @PathVariable Long id,
             @Valid @RequestBody EquipmentDtos.DeviceRequest request) {
@@ -88,7 +88,7 @@ public class EquipmentController {
 
     @PostMapping("/checks")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:check')")
     public CheckRecord createCheck(
             @Valid @RequestBody EquipmentDtos.CheckRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -106,7 +106,7 @@ public class EquipmentController {
 
     @PostMapping("/downtimes")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:downtime')")
     public DowntimeRecord createDowntime(
             @Valid @RequestBody EquipmentDtos.DowntimeRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -114,14 +114,14 @@ public class EquipmentController {
     }
 
     @PostMapping("/downtimes/{id}/close")
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:downtime')")
     public DowntimeRecord closeDowntime(@PathVariable Long id) {
         return equipmentService.closeDowntime(id);
     }
 
     @PostMapping("/downtimes/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:downtime')")
     public void cancelDowntime(@PathVariable Long id) {
         equipmentService.cancelDowntime(id);
     }
@@ -137,7 +137,7 @@ public class EquipmentController {
 
     @PostMapping("/maintenances")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:maintenance')")
     public MaintenanceRecord createMaintenance(
             @Valid @RequestBody EquipmentDtos.MaintenanceRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -145,13 +145,13 @@ public class EquipmentController {
     }
 
     @PostMapping("/maintenances/{id}/start")
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:maintenance')")
     public MaintenanceRecord startMaintenance(@PathVariable Long id) {
         return equipmentService.startMaintenance(id);
     }
 
     @PostMapping("/maintenances/{id}/complete")
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:maintenance')")
     public MaintenanceRecord completeMaintenance(
             @PathVariable Long id,
             @Valid @RequestBody EquipmentDtos.MaintenanceCompleteRequest request,
@@ -161,7 +161,7 @@ public class EquipmentController {
 
     @PostMapping("/maintenances/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:maintenance')")
     public void cancelMaintenance(@PathVariable Long id) {
         equipmentService.cancelMaintenance(id);
     }
@@ -177,14 +177,14 @@ public class EquipmentController {
 
     @PostMapping("/spare-parts")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:spare-part')")
     public SparePart createSparePart(
             @Valid @RequestBody EquipmentDtos.SparePartRequest request) {
         return equipmentService.createSparePart(request);
     }
 
     @PutMapping("/spare-parts/{id}")
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:spare-part')")
     public SparePart updateSparePart(
             @PathVariable Long id,
             @Valid @RequestBody EquipmentDtos.SparePartRequest request) {
@@ -211,7 +211,7 @@ public class EquipmentController {
 
     @PostMapping("/spare-inbounds")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:spare-inbound')")
     public SpareInbound createSpareInbound(
             @Valid @RequestBody EquipmentDtos.SpareInboundRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -219,7 +219,7 @@ public class EquipmentController {
     }
 
     @PostMapping("/spare-inbounds/{id}/post")
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:spare-inbound-post')")
     public SpareInbound postSpareInbound(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -228,7 +228,7 @@ public class EquipmentController {
 
     @PostMapping("/spare-inbounds/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:spare-inbound')")
     public void cancelSpareInbound(@PathVariable Long id) {
         equipmentService.cancelSpareInbound(id);
     }
@@ -244,7 +244,7 @@ public class EquipmentController {
 
     @PostMapping("/spare-issues")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:spare-issue')")
     public SpareIssue createSpareIssue(
             @Valid @RequestBody EquipmentDtos.SpareIssueRequest request,
             @AuthenticationPrincipal CurrentUser user) {
@@ -252,7 +252,7 @@ public class EquipmentController {
     }
 
     @PostMapping("/spare-issues/{id}/post")
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:spare-issue-post')")
     public SpareIssue postSpareIssue(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -260,7 +260,7 @@ public class EquipmentController {
     }
 
     @PostMapping("/spare-issues/{id}/reverse")
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:spare-issue-post')")
     public SpareIssue reverseSpareIssue(
             @PathVariable Long id,
             @AuthenticationPrincipal CurrentUser user) {
@@ -269,7 +269,7 @@ public class EquipmentController {
 
     @PostMapping("/spare-issues/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('equipment:edit')")
+    @PreAuthorize("hasAuthority('equipment:spare-issue')")
     public void cancelSpareIssue(@PathVariable Long id) {
         equipmentService.cancelSpareIssue(id);
     }

@@ -547,7 +547,11 @@ onMounted(load)
                 @clear="search"
               />
               <el-button @click="search">查询</el-button>
-              <el-button v-if="can('production:edit')" type="primary" @click="openCreate">
+              <el-button
+                v-if="can('production:work-order')"
+                type="primary"
+                @click="openCreate"
+              >
                 新建生产工单
               </el-button>
             </div>
@@ -606,11 +610,21 @@ onMounted(load)
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="can('production:edit')" label="业务操作" width="230" fixed="right">
+            <el-table-column
+              v-if="
+                can('production:release') ||
+                  can('production:issue') ||
+                  can('production:report') ||
+                  can('production:finish')
+              "
+              label="业务操作"
+              width="230"
+              fixed="right"
+            >
               <template #default="{ row }">
                 <div class="erp-action-stack">
                   <el-button
-                    v-if="row.status === 'DRAFT'"
+                    v-if="row.status === 'DRAFT' && can('production:release')"
                     link
                     type="primary"
                     @click="release(row)"
@@ -618,7 +632,10 @@ onMounted(load)
                     下达
                   </el-button>
                   <el-button
-                    v-if="['RELEASED', 'IN_PROGRESS'].includes(row.status)"
+                    v-if="
+                      ['RELEASED', 'IN_PROGRESS'].includes(row.status) &&
+                        can('production:issue')
+                    "
                     link
                     type="primary"
                     @click="openAction(row, 'issue')"
@@ -626,14 +643,17 @@ onMounted(load)
                     领料
                   </el-button>
                   <el-button
-                    v-if="['RELEASED', 'IN_PROGRESS'].includes(row.status)"
+                    v-if="
+                      ['RELEASED', 'IN_PROGRESS'].includes(row.status) &&
+                        can('production:report')
+                    "
                     link
                     @click="openAction(row, 'report')"
                   >
                     报工
                   </el-button>
                   <el-button
-                    v-if="row.status === 'IN_PROGRESS'"
+                    v-if="row.status === 'IN_PROGRESS' && can('production:finish')"
                     link
                     type="success"
                     @click="openAction(row, 'finish')"
@@ -694,7 +714,7 @@ onMounted(load)
                 工单创建时会固定当前路线版本和工序快照
               </span>
             </div>
-            <el-button v-if="can('production:edit')" type="primary" @click="openRoute">
+            <el-button v-if="can('production:route')" type="primary" @click="openRoute">
               新建工艺路线
             </el-button>
           </div>

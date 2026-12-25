@@ -34,18 +34,6 @@ const rules = {
   employeeNo: [{ required: true, message: '请输入员工工号', trigger: 'blur' }],
   fullName: [{ required: true, message: '请输入员工姓名', trigger: 'blur' }],
   orgId: [{ required: true, message: '请选择所属组织', trigger: 'change' }],
-  username: [
-    {
-      validator(_rule, value, callback) {
-        if (value && !/^[a-zA-Z][a-zA-Z0-9_.-]{2,63}$/.test(value)) {
-          callback(new Error('账号需以字母开头，至少 3 位'))
-        } else {
-          callback()
-        }
-      },
-      trigger: 'blur',
-    },
-  ],
 }
 
 function defaultForm() {
@@ -61,9 +49,6 @@ function defaultForm() {
     orgId: null,
     positionId: null,
     managerEmployeeId: null,
-    accountStatus: 1,
-    username: '',
-    initialPassword: '',
   }
 }
 
@@ -121,9 +106,6 @@ async function openEdit(row) {
     employmentStatus: row.employmentStatus || 'ACTIVE',
     orgId: row.orgId,
     positionId: row.positionId,
-    username: row.username || '',
-    initialPassword: '',
-    accountStatus: row.accountStatus ?? 1,
   })
   dialogVisible.value = true
 }
@@ -146,7 +128,7 @@ async function submit() {
     } else {
       await api.post('/employees', form)
     }
-    ElMessage.success(editingId.value ? '员工档案已更新' : '员工及账号已创建')
+    ElMessage.success(editingId.value ? '员工档案已更新' : '员工档案已创建')
     dialogVisible.value = false
     await loadCurrentUser(true)
     await load()
@@ -160,7 +142,7 @@ async function submit() {
 async function remove(row) {
   try {
     await ElMessageBox.confirm(
-      `确定删除员工“${row.fullName}”吗？其登录账号会同步停用。`,
+      `确定删除员工“${row.fullName}”吗？如已开通登录账号，请先在账号管理中停用。`,
       '删除员工',
       { type: 'warning' },
     )
@@ -174,10 +156,7 @@ async function remove(row) {
 }
 
 function isCurrentUser(row) {
-  return (
-    row.id === auth.user?.employeeId ||
-    (row.username && row.username === auth.user?.username)
-  )
+  return row.id === auth.user?.employeeId
 }
 
 onMounted(load)
@@ -188,14 +167,14 @@ onMounted(load)
     <div class="panel-title">
       <div>
         <p class="page-kicker">EMPLOYEE DIRECTORY</p>
-        <h3>员工与登录账号</h3>
-        <p class="muted">员工档案与账号分离，主任职决定组织数据范围。</p>
+        <h3>员工档案</h3>
+        <p class="muted">人事维护员工档案；登录账号由系统管理员在账号管理中单独开通。</p>
       </div>
       <div class="toolbar">
         <el-input
           v-model="keyword"
           clearable
-          placeholder="搜索姓名、工号或账号"
+          placeholder="搜索姓名或工号"
           style="width: 240px"
           @keyup.enter="search"
           @clear="search"
@@ -210,24 +189,11 @@ onMounted(load)
       <el-table-column prop="fullName" label="姓名" min-width="110" />
       <el-table-column prop="orgName" label="所属组织" min-width="140" />
       <el-table-column prop="positionName" label="岗位" min-width="120" />
-      <el-table-column prop="username" label="登录账号" min-width="130">
-        <template #default="{ row }">
-          <span :class="{ muted: !row.username }">{{ row.username || '未开通' }}</span>
-        </template>
-      </el-table-column>
       <el-table-column prop="mobile" label="手机号" width="130" />
       <el-table-column label="员工状态" width="100" align="center">
         <template #default="{ row }">
           <el-tag :type="statusMap[row.employmentStatus]?.type || 'info'">
             {{ statusMap[row.employmentStatus]?.text || row.employmentStatus }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="账号状态" width="100" align="center">
-        <template #default="{ row }">
-          <span v-if="!row.username" class="muted">—</span>
-          <el-tag v-else :type="row.accountStatus === 1 ? 'success' : 'info'">
-            {{ row.accountStatus === 1 ? '正常' : '停用' }}
           </el-tag>
         </template>
       </el-table-column>
@@ -249,7 +215,7 @@ onMounted(load)
 
   <el-dialog
     v-model="dialogVisible"
-    :title="editingId ? '编辑员工档案' : '新增员工与账号'"
+    :title="editingId ? '编辑员工档案' : '新增员工档案'"
     width="760px"
     destroy-on-close
   >
@@ -312,27 +278,6 @@ onMounted(load)
               :value="position.id"
             />
           </el-select>
-        </el-form-item>
-      </div>
-
-      <div class="section-label">登录账号</div>
-      <div class="form-grid">
-        <el-form-item label="登录名" prop="username">
-          <el-input v-model="form.username" placeholder="留空则不创建账号" />
-        </el-form-item>
-        <el-form-item v-if="!editingId" label="初始密码">
-          <el-input
-            v-model="form.initialPassword"
-            type="password"
-            show-password
-            placeholder="12-72 位，首次登录后必须修改"
-          />
-        </el-form-item>
-        <el-form-item label="账号状态">
-          <el-radio-group v-model="form.accountStatus">
-            <el-radio :label="1">启用</el-radio>
-            <el-radio :label="0">停用</el-radio>
-          </el-radio-group>
         </el-form-item>
       </div>
     </el-form>

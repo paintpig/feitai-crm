@@ -867,42 +867,50 @@ onMounted(load)
           <div class="equipment-actions">
             <el-button @click="load">刷新</el-button>
             <el-button
-              v-if="can('equipment:edit') && activeTab === 'devices'"
+              v-if="can('equipment:device') && activeTab === 'devices'"
               type="primary"
               @click="openDevice()"
             >
               新增设备
             </el-button>
             <el-button
-              v-if="can('equipment:edit') && activeTab === 'downtime'"
+              v-if="can('equipment:downtime') && activeTab === 'downtime'"
               type="primary"
               @click="openDowntime"
             >
               登记停机
             </el-button>
             <el-button
-              v-if="can('equipment:edit') && activeTab === 'maintenance'"
+              v-if="can('equipment:maintenance') && activeTab === 'maintenance'"
               type="primary"
               @click="openMaintenance"
             >
               新建维保工单
             </el-button>
             <el-button
-              v-if="can('equipment:edit') && activeTab === 'spares' && spareTab === 'parts'"
+              v-if="can('equipment:spare-part') && activeTab === 'spares' && spareTab === 'parts'"
               type="primary"
               @click="openSparePart()"
             >
               新增备件
             </el-button>
             <el-button
-              v-if="can('equipment:edit') && activeTab === 'spares' && spareTab === 'inbounds'"
+              v-if="
+                can('equipment:spare-inbound') &&
+                  activeTab === 'spares' &&
+                  spareTab === 'inbounds'
+              "
               type="primary"
               @click="openInbound"
             >
               新建入库单
             </el-button>
             <el-button
-              v-if="can('equipment:edit') && activeTab === 'spares' && spareTab === 'issues'"
+              v-if="
+                can('equipment:spare-issue') &&
+                  activeTab === 'spares' &&
+                  spareTab === 'issues'
+              "
               type="primary"
               @click="openIssue"
             >
@@ -987,7 +995,7 @@ onMounted(load)
                 <el-tag size="small" :type="deviceStatusType(row.status)">{{ row.statusName }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="can('equipment:edit')" label="操作" width="90" align="right">
+            <el-table-column v-if="can('equipment:device')" label="操作" width="90" align="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openDevice(row)">编辑</el-button>
               </template>
@@ -1058,7 +1066,7 @@ onMounted(load)
             <div class="equipment-submit-row">
               <span>已加载 {{ checkTemplates.length || checkForm.items.length }} 个模板项目</span>
               <el-button
-                v-if="can('equipment:edit')"
+                v-if="can('equipment:check')"
                 type="primary"
                 :loading="saving"
                 :disabled="!checkForm.equipmentId || !checkForm.items.length"
@@ -1135,7 +1143,7 @@ onMounted(load)
                 <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column v-if="can('equipment:edit')" label="操作" width="135" align="right">
+            <el-table-column v-if="can('equipment:downtime')" label="操作" width="135" align="right">
               <template #default="{ row }">
                 <template v-if="row.status === 'OPEN'">
                   <el-button link type="primary" @click="closeDowntime(row)">恢复</el-button>
@@ -1188,7 +1196,7 @@ onMounted(load)
                 <span v-else>—</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="can('equipment:edit')" label="操作" width="150" align="right">
+            <el-table-column v-if="can('equipment:maintenance')" label="操作" width="150" align="right">
               <template #default="{ row }">
                 <el-button v-if="row.status === 'PENDING'" link type="primary" @click="startMaintenance(row)">
                   开始
@@ -1257,7 +1265,7 @@ onMounted(load)
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column v-if="can('equipment:edit')" label="操作" width="90" align="right">
+              <el-table-column v-if="can('equipment:spare-part')" label="操作" width="90" align="right">
                 <template #default="{ row }">
                   <el-button link type="primary" @click="openSparePart(row)">编辑</el-button>
                 </template>
@@ -1331,11 +1339,30 @@ onMounted(load)
                   <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column v-if="can('equipment:edit')" label="操作" width="120" align="right">
+              <el-table-column
+                v-if="can('equipment:spare-inbound') || can('equipment:spare-inbound-post')"
+                label="操作"
+                width="120"
+                align="right"
+              >
                 <template #default="{ row }">
                   <template v-if="row.status === 'DRAFT'">
-                    <el-button link type="primary" @click="postInbound(row)">过账</el-button>
-                    <el-button link type="danger" @click="cancelInbound(row)">作废</el-button>
+                    <el-button
+                      v-if="can('equipment:spare-inbound-post')"
+                      link
+                      type="primary"
+                      @click="postInbound(row)"
+                    >
+                      过账
+                    </el-button>
+                    <el-button
+                      v-if="can('equipment:spare-inbound')"
+                      link
+                      type="danger"
+                      @click="cancelInbound(row)"
+                    >
+                      作废
+                    </el-button>
                   </template>
                 </template>
               </el-table-column>
@@ -1370,13 +1397,37 @@ onMounted(load)
                   <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column v-if="can('equipment:edit')" label="操作" width="150" align="right">
+              <el-table-column
+                v-if="can('equipment:spare-issue') || can('equipment:spare-issue-post')"
+                label="操作"
+                width="150"
+                align="right"
+              >
                 <template #default="{ row }">
                   <template v-if="row.status === 'DRAFT'">
-                    <el-button link type="primary" @click="postIssue(row)">过账</el-button>
-                    <el-button link type="danger" @click="cancelIssue(row)">作废</el-button>
+                    <el-button
+                      v-if="can('equipment:spare-issue-post')"
+                      link
+                      type="primary"
+                      @click="postIssue(row)"
+                    >
+                      过账
+                    </el-button>
+                    <el-button
+                      v-if="can('equipment:spare-issue')"
+                      link
+                      type="danger"
+                      @click="cancelIssue(row)"
+                    >
+                      作废
+                    </el-button>
                   </template>
-                  <el-button v-if="row.status === 'POSTED'" link type="warning" @click="reverseIssue(row)">
+                  <el-button
+                    v-if="row.status === 'POSTED' && can('equipment:spare-issue-post')"
+                    link
+                    type="warning"
+                    @click="reverseIssue(row)"
+                  >
                     全部退回
                   </el-button>
                 </template>

@@ -149,25 +149,37 @@ class FeitaiCrmApplicationTests {
         long positionId = position.get("id").asLong();
 
         String username = "qa_" + suffix;
+        String employeeNo = "QA" + suffix;
         Map<String, Object> employeeBody = map(
-                "employeeNo", "QA" + suffix,
+                "employeeNo", employeeNo,
                 "fullName", "测试员工" + suffix,
                 "gender", "U",
                 "hireDate", "2026-12-05",
                 "employmentStatus", "ACTIVE",
                 "orgId", orgId,
-                "positionId", positionId,
-                "accountStatus", 1,
-                "username", username,
-                "initialPassword", "User@2026!Fit");
+                "positionId", positionId);
         JsonNode employee = read(mockMvc.perform(post("/api/employees")
                         .header("Authorization", bearer(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsBytes(employeeBody)))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.username").doesNotExist())
+                .andReturn());
+        long employeeId = employee.get("id").asLong();
+
+        Map<String, Object> accountBody = map(
+                "employeeId", employeeId,
+                "username", username,
+                "initialPassword", "User@2026!Fit",
+                "status", 1);
+        JsonNode account = read(mockMvc.perform(post("/api/accounts")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(accountBody)))
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.username").value(username))
                 .andReturn());
-        long userId = employee.get("userId").asLong();
+        long userId = account.get("id").asLong();
 
         Map<String, Object> roleBody = map(
                 "roleCode", "QA_ROLE_" + suffix,
@@ -226,7 +238,7 @@ class FeitaiCrmApplicationTests {
                 username, "User@2026!Fit", "User@2026!Safe");
         mockMvc.perform(get("/api/employees").header("Authorization", bearer(userToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[?(@.username == '" + username + "')]").exists());
+                .andExpect(jsonPath("$.items[?(@.employeeNo == '" + employeeNo + "')]").exists());
 
         mockMvc.perform(get("/api/roles").header("Authorization", bearer(userToken)))
                 .andExpect(status().isForbidden());

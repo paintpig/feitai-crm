@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.feitai.crm.mapper.AccountMapper">
+
+    <sql id="accountFilter">
+        WHERE u.deleted = 0
+        <if test="keyword != null">
+            AND (
+                u.username LIKE #{keyword}
+                OR e.employee_no LIKE #{keyword}
+                OR e.full_name LIKE #{keyword}
+            )
+        </if>
+    </sql>
+
+    <select id="countAccounts" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_user u
+        LEFT JOIN hr_employee e ON e.id = u.employee_id
+        <include refid="accountFilter"/>
+    </select>
+
+    <select id="listAccounts" resultType="com.feitai.crm.model.account.AccountView">
+        SELECT u.id,
+               u.employee_id AS employeeId,
+               e.employee_no AS employeeNo,
+               e.full_name AS fullName,
+               o.org_name AS orgName,
+               u.username,
+               u.status,
+               u.must_change_password = 1 AS mustChangePassword,
+               u.locked_until AS lockedUntil,
+               u.last_login_at AS lastLoginAt,
+               u.created_at AS createdAt
+        FROM sys_user u
+        LEFT JOIN hr_employee e ON e.id = u.employee_id
+        LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
+            AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
+        LEFT JOIN sys_org_unit o ON o.id = a.org_id AND o.deleted = 0
+        <include refid="accountFilter"/>
+        ORDER BY u.id DESC
+        LIMIT #{offset}, #{pageSize}
+    </select>
+
+    <select id="findAccount" resultType="com.feitai.crm.model.account.AccountView">
+        SELECT u.id,
+               u.employee_id AS employeeId,
+               e.employee_no AS employeeNo,
+               e.full_name AS fullName,
+               o.org_name AS orgName,
+               u.username,
+               u.status,
+               u.must_change_password = 1 AS mustChangePassword,
+               u.locked_until AS lockedUntil,
+               u.last_login_at AS lastLoginAt,
+               u.created_at AS createdAt
+        FROM sys_user u
+        LEFT JOIN hr_employee e ON e.id = u.employee_id AND e.deleted = 0
+        LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
+            AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
+        LEFT JOIN sys_org_unit o ON o.id = a.org_id AND o.deleted = 0
+        WHERE u.id = #{id} AND u.deleted = 0
+    </select>
+
+    <select id="listEmployeeOptions" resultType="com.feitai.crm.model.account.AccountEmployeeOption">
+        SELECT e.id,
+               e.employee_no AS employeeNo,
+               e.full_name AS fullName,
+               o.org_name AS orgName,
+               EXISTS (
+                   SELECT 1
+                   FROM sys_user u
+                   WHERE u.employee_id = e.id AND u.deleted = 0
+               ) AS hasAccount
+        FROM hr_employee e
+        LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
+            AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
+        LEFT JOIN sys_org_unit o ON o.id = a.org_id AND o.deleted = 0
+        WHERE e.deleted = 0
+          AND e.employment_status &lt;&gt; 'TERMINATED'
+        <if test="keyword != null">
+            AND (e.employee_no LIKE #{keyword} OR e.full_name LIKE #{keyword})
+        </if>
+        ORDER BY e.employee_no
+    </select>
+
+    <select id="countEligibleEmployee" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM hr_employee
+        WHERE id = #{employeeId}
+          AND deleted = 0
+          AND employment_status &lt;&gt; 'TERMINATED'
+    </select>
+
+    <select id="findAccountIdByEmployee" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_user
+        WHERE employee_id = #{employeeId} AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="countUsername" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM sys_user
+        WHERE username = #{username}
+          AND deleted = 0
+        <if test="excludeId != null">
+            AND id &lt;&gt; #{excludeId}
+        </if>
+    </select>
+
+    <insert id="insertAccount">
+        INSERT INTO sys_user
+            (employee_id, username, password_hash, account_type, status, must_change_password)
+        VALUES
+            (#{employeeId}, #{username}, #{passwordHash}, 'EMPLOYEE', #{status}, 1)
+    </insert>
+
+    <update id="updateAccount">
+        UPDATE sys_user
+        SET username = #{username},
+            status = #{status},
+            failed_login_count = 0,
+            locked_until = NULL,
+            token_version = token_version + 1
+        WHERE id = #{id} AND deleted = 0
+    </update>
+
+    <update id="resetPassword">
+        UPDATE sys_user
+        SET password_hash = #{passwordHash},
+            must_change_password = 1,
+            failed_login_count = 0,
+            locked_until = NULL,
+            token_version = token_version + 1
+        WHERE id = #{id} AND deleted = 0
+    </update>
+
+    <update id="forceLogout">
+        UPDATE sys_user
+        SET token_version = token_version + 1
+        WHERE id = #{id} AND deleted = 0
+    </update>
+
+    <select id="findAccountIdByUsername" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_user
+        WHERE username = #{username} AND deleted = 0
+        LIMIT 1
+    </select>
+</mapper>

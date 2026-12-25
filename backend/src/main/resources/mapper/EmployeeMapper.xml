@@ -17,24 +17,19 @@
                a.org_id AS orgId,
                o.org_name AS orgName,
                a.position_id AS positionId,
-               p.position_name AS positionName,
-               u.id AS userId,
-               u.username,
-               u.status AS accountStatus
+               p.position_name AS positionName
         FROM hr_employee e
         LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
             AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
         LEFT JOIN sys_org_unit o ON o.id = a.org_id AND o.deleted = 0
         LEFT JOIN sys_position p ON p.id = a.position_id AND p.deleted = 0
-        LEFT JOIN sys_user u ON u.employee_id = e.id AND u.deleted = 0
     </sql>
 
     <sql id="employeeFilter">
         WHERE e.deleted = 0
         <if test="keyword != null">
             AND (e.employee_no LIKE #{keyword}
-                 OR e.full_name LIKE #{keyword}
-                 OR u.username LIKE #{keyword})
+                 OR e.full_name LIKE #{keyword})
         </if>
         <if test="!all">
             AND (
@@ -65,7 +60,6 @@
         FROM hr_employee e
         LEFT JOIN hr_employee_assignment a ON a.employee_id = e.id
             AND a.primary_flag = 1 AND a.status = 1 AND a.deleted = 0
-        LEFT JOIN sys_user u ON u.employee_id = e.id AND u.deleted = 0
         <include refid="employeeFilter"/>
     </select>
 
@@ -80,13 +74,6 @@
     <select id="findEmployeeIdByNumber" resultType="java.lang.Long">
         SELECT id FROM hr_employee WHERE employee_no = #{employeeNo} AND deleted = 0
     </select>
-
-    <insert id="insertUser">
-        INSERT INTO sys_user
-            (employee_id, username, password_hash, account_type, status, must_change_password)
-        VALUES
-            (#{employeeId}, #{username}, #{passwordHash}, 'EMPLOYEE', #{accountStatus}, 1)
-    </insert>
 
     <update id="updateEmployee">
         UPDATE hr_employee
@@ -113,17 +100,6 @@
           AND deleted = 0
     </update>
 
-    <select id="findUserIds" resultType="java.lang.Long">
-        SELECT id FROM sys_user WHERE employee_id = #{employeeId} AND deleted = 0
-    </select>
-
-    <update id="updateUser">
-        UPDATE sys_user
-        SET username = COALESCE(NULLIF(#{username}, ''), username),
-            status = COALESCE(#{accountStatus}, status)
-        WHERE id = #{userId}
-    </update>
-
     <update id="softDeleteEmployee">
         UPDATE hr_employee
         SET deleted = 1, employment_status = 'TERMINATED'
@@ -136,11 +112,13 @@
         WHERE employee_id = #{employeeId}
     </update>
 
-    <update id="softDeleteUser">
-        UPDATE sys_user
-        SET deleted = 1, status = 0
+    <select id="countActiveAccountByEmployee" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM sys_user
         WHERE employee_id = #{employeeId}
-    </update>
+          AND deleted = 0
+          AND status = 1
+    </select>
 
     <select id="findEmployee" resultType="com.feitai.crm.model.employee.EmployeeView">
         <include refid="employeeView"/>
